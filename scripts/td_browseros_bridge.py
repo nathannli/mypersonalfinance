@@ -4,7 +4,8 @@
 It drives the BrowserOS-managed profile in a new tab, fills credentials only
 after the page origin is confirmed to be a td.com host, and ends the run on a
 CAPTCHA instead of working around it. When TD asks for two-step verification,
-the bridge has the code texted to the number ending 5162, reads it from this
+the bridge has the code texted to the number ending in
+TD_VERIFICATION_PHONE_SUFFIX (four digits, from .env), reads it from this
 machine's Messages database through the shared wait_for_sms_code helper, and
 fills it. Any other verification screen is left to a person: the bridge posts one
 notice to the Discord alert bot and then waits for the signed-in page. It then exports the
@@ -93,7 +94,7 @@ AUTHENTICATED_MARKER = 'link "Logout"'
 PRIVACY_DIALOG = 'alertdialog "Privacy"'
 PRIVACY_CLOSE = "Close"
 TEXT_ME = "Text me"
-VERIFICATION_PHONE_SUFFIX = "5162"
+PHONE_SUFFIX_VARIABLE = "TD_VERIFICATION_PHONE_SUFFIX"
 CODE_FIELD = "code"
 SMS_MARKERS = ("td ", "td:")
 MFA_CODE_INITIAL_DELAY_SECONDS = 2
@@ -235,15 +236,13 @@ async def fill_login(
     await act(session, page, "press", key="Enter")
 
 
-def text_me_button(current: str) -> str | None:
+def text_me_button(current: str, suffix: str) -> str | None:
     """Ref of the "Text me" button in the approved phone number's row."""
     in_row = False
     for line in current.splitlines():
         words = line.split("[ref=")[0]
         if "•" in words or re.search(r"(?<!\d)\d{4}(?!\d)", words):
-            in_row = bool(
-                re.search(rf"(?<!\d){VERIFICATION_PHONE_SUFFIX}(?!\d)", words)
-            )
+            in_row = bool(re.search(rf"(?<!\d){suffix}(?!\d)", words))
         found = find_control(line, (TEXT_ME,), ("button",))
         if in_row and found is not None:
             return found[1]
@@ -254,10 +253,15 @@ async def complete_verification(
     session: BrowserOSSession, page: int, current: str
 ) -> None:
     """Have the code texted to the approved number, then fill it from Messages."""
-    ref = text_me_button(current)
+    suffix = os.environ.get(PHONE_SUFFIX_VARIABLE, "")
+    if not re.fullmatch(r"\d{4}", suffix):
+        raise InteractiveChallengeError(
+            f"{PHONE_SUFFIX_VARIABLE} must be configured locally as four digits"
+        )
+    ref = text_me_button(current, suffix)
     if ref is None:
         raise InteractiveChallengeError(
-            f"TD did not offer a text to the number ending {VERIFICATION_PHONE_SUFFIX}"
+            f"TD did not offer a text to the number ending {suffix}"
         )
     requested_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await click(session, page, ref)

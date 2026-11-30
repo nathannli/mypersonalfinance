@@ -346,8 +346,8 @@ The TD downloader signs in to TD EasyWeb through BrowserOS neo and exports the
 joint chequing account or the Cash Back Visa as CSV. It reads `TD_USER` (the
 username or access card number) and `TD_PASSWORD` from the repository `.env`.
 When TD asks for two-step verification, the run has the code texted to the number
-ending 5162 and reads it from this machine's Messages (the terminal needs Full Disk
-Access). Any other verification screen is left to a person: the run prints one
+ending in `TD_VERIFICATION_PHONE_SUFFIX` (its last four digits, in `.env`) and reads
+it from this machine's Messages (the terminal needs Full Disk Access). Any other verification screen is left to a person: the run prints one
 notice, posts the same text to the Discord alert bot when `DISCORD_ALERT_URL` is
 set, and then waits up to five minutes for the signed-in page.
 
