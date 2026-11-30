@@ -113,6 +113,52 @@ class TestTDBrowserOSBridge(unittest.TestCase):
             self.assertEqual(download_timeouts, [180])
             self.assertIn(("tabs", {"action": "close", "page": 12}), browser.calls)
 
+    LOGIN = "https://authentication.td.com/uap-ui/"
+    FORM = '- textbox "Username or Access Card" [ref=e1]\n- textbox "Password" [ref=e2]'
+
+    def chooser(self, *suffixes):
+        # The chooser may leave the sign-on form in the snapshot behind it.
+        rows = "".join(
+            f'\n- text "+1 (•••) ••• - {suffix}"'
+            f'\n- button "Call me" [ref=c{suffix}]'
+            f'\n- button "Text me" [ref=e{suffix}]'
+            for suffix in suffixes
+        )
+        return page(self.LOGIN, self.FORM + rows)
+
+    def test_td_verification_texts_only_the_approved_number(self):
+        code_page = page(self.LOGIN, '- textbox "Security code" [ref=e7]')
+        signed_in = page("https://easyweb.td.com/accounts", '- link "Logout" [ref=e9]')
+        chooser = self.chooser("1111", "5162", "2222")
+        browser = ScriptedTDBrowserOS(
+            [page(self.LOGIN, self.FORM), chooser, code_page, code_page, signed_in]
+        )
+        notices = []
+        with patch.object(bridge, "wait_for_sms_code", return_value="123456"):
+            asyncio.run(
+                bridge.authenticate(
+                    browser, 12, "user", "pass", poll_seconds=0, notify=notices.append
+                )
+            )
+        acts = [args for name, args in browser.calls if name == "act"]
+        self.assertEqual([a["ref"] for a in acts if a["kind"] == "click"], ["e5162"])
+        self.assertIn(
+            [{"ref": "e7", "value": "123456"}], [a.get("fields") for a in acts]
+        )
+        self.assertEqual(notices, [])
+
+    def test_td_verification_without_the_approved_number_clicks_nothing(self):
+        browser = ScriptedTDBrowserOS(
+            [page(self.LOGIN, self.FORM), self.chooser("1111", "2222")]
+        )
+        with self.assertRaises(bridge.InteractiveChallengeError):
+            asyncio.run(
+                bridge.authenticate(browser, 12, "user", "pass", poll_seconds=0)
+            )
+        self.assertNotIn(
+            "click", [args.get("kind") for name, args in browser.calls if name == "act"]
+        )
+
     def test_v1_td_malformed_tabs_fails_without_cleanup(self):
         browser = ScriptedTDBrowserOS(
             [], tabs_reply={"contexts": [{"page": 9, "text": "opened page 9"}]}

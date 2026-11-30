@@ -3,9 +3,11 @@
 
 It drives the BrowserOS-managed profile in a new tab, fills credentials only
 after the page origin is confirmed to be a td.com host, and ends the run on a
-CAPTCHA instead of working around it. TD's two-step verification is a push
-approval in the TD app, which a person must give: the bridge posts one notice to
-the Discord alert bot and then waits for the signed-in page. It then exports the
+CAPTCHA instead of working around it. When TD asks for two-step verification,
+the bridge has the code texted to the number ending 5162, reads it from this
+machine's Messages database through the shared wait_for_sms_code helper, and
+fills it. Any other verification screen is left to a person: the bridge posts one
+notice to the Discord alert bot and then waits for the signed-in page. It then exports the
 chequing or Visa activity as CSV. Every download is saved by the browser as
 accountactivity.csv, so each one is moved at once into a private temporary
 folder and the paths are returned to the downloader.
@@ -23,7 +25,7 @@ import tempfile
 import time
 import urllib.request
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -37,7 +39,7 @@ from scripts.amex_browseros_bridge import (
     page_from_response,
     snapshot,
 )
-from scripts.browser_common import move_download
+from scripts.browser_common import move_download, wait_for_sms_code
 from scripts.simplii_browseros_bridge import (
     NO_ACTIVE_PAGE_ERROR,
     InteractiveChallengeError,
@@ -73,7 +75,15 @@ APPROVAL_NOTICE = (
 # A "Privacy" alert dialog with a "Close" button can cover the first load.
 # Signed in, the page moves to easyweb.td.com and carries a "Logout" link.
 #
-# NOT YET OBSERVED: the wording of the push-approval screen. The bridge does not
+# A "Verification required" chooser (screenshot, 2026-11-29) offers the TD app and
+# then one row per phone: the masked number, "Call me", "Text me". Nothing is sent
+# until a button is clicked. TD skips the chooser once it remembers the browser.
+#
+# NOT YET OBSERVED: the chooser's accessibility snapshot, the code screen and the
+# text message. Assumed: the number precedes its buttons, the code field's name
+# contains "code", Enter submits it, and the six-digit code's message says "TD".
+#
+# NOT YET OBSERVED: the wording of any other approval screen. The bridge does not
 # depend on it: a page that is neither the sign-on form nor signed in, for longer
 # than APPROVAL_NOTICE_AFTER_SECONDS, is treated as waiting for approval.
 # ---------------------------------------------------------------------------
@@ -82,6 +92,12 @@ PASSWORD_FIELD = "Password"
 AUTHENTICATED_MARKER = 'link "Logout"'
 PRIVACY_DIALOG = 'alertdialog "Privacy"'
 PRIVACY_CLOSE = "Close"
+TEXT_ME = "Text me"
+VERIFICATION_PHONE_SUFFIX = "5162"
+CODE_FIELD = "code"
+SMS_MARKERS = ("td ", "td:")
+MFA_CODE_INITIAL_DELAY_SECONDS = 2
+MFA_CODE_TIMEOUT_SECONDS = 3 * 60
 
 # Account list: each account is a link. The chequing link reads "Joint C$ Cheq
 # A/c" and the card link "TD CASH BACK VISA INFINITE* CARD".
@@ -219,6 +235,65 @@ async def fill_login(
     await act(session, page, "press", key="Enter")
 
 
+def text_me_button(current: str) -> str | None:
+    """Ref of the "Text me" button in the approved phone number's row."""
+    in_row = False
+    for line in current.splitlines():
+        words = line.split("[ref=")[0]
+        if "•" in words or re.search(r"(?<!\d)\d{4}(?!\d)", words):
+            in_row = bool(
+                re.search(rf"(?<!\d){VERIFICATION_PHONE_SUFFIX}(?!\d)", words)
+            )
+        found = find_control(line, (TEXT_ME,), ("button",))
+        if in_row and found is not None:
+            return found[1]
+    return None
+
+
+async def complete_verification(
+    session: BrowserOSSession, page: int, current: str
+) -> None:
+    """Have the code texted to the approved number, then fill it from Messages."""
+    ref = text_me_button(current)
+    if ref is None:
+        raise InteractiveChallengeError(
+            f"TD did not offer a text to the number ending {VERIFICATION_PHONE_SUFFIX}"
+        )
+    requested_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    await click(session, page, ref)
+    code_page = await wait_for(
+        session,
+        page,
+        lambda c: find_control(c, (CODE_FIELD,), ("textbox",)) is not None,
+        "the verification code field",
+    )
+    require_td_url(code_page)
+    try:
+        code = await asyncio.to_thread(
+            wait_for_sms_code,
+            SMS_MARKERS,
+            requested_at,
+            source="TD",
+            initial_delay_seconds=MFA_CODE_INITIAL_DELAY_SECONDS,
+            timeout_seconds=MFA_CODE_TIMEOUT_SECONDS,
+        )
+    except (RuntimeError, OSError) as exc:
+        raise InteractiveChallengeError(
+            "TD sent a verification code by text but this machine could not read "
+            f"it ({exc}); sign in by hand once, then run the download again"
+        ) from exc
+    _, field = find_control(code_page, (CODE_FIELD,), ("textbox",))
+    await act(
+        session,
+        page,
+        "fill",
+        fields=[{"ref": field, "value": code}],
+        sensitive=True,
+    )
+    await act(session, page, "focus", ref=field)
+    await act(session, page, "press", key="Enter")
+
+
 def send_alert(message: str) -> None:
     """Log the notice, and post it to the Discord alert bot when one is configured.
 
@@ -261,6 +336,7 @@ async def authenticate(
     credentials_sent_at: float | None = None
     waiting_since: float | None = None
     approval_notified = False
+    code_sent = False
     while time.monotonic() < deadline:
         current = await snapshot(session, page)
         try:
@@ -275,7 +351,15 @@ async def authenticate(
             return current
         if await dismiss_privacy_dialog(session, page, current):
             continue
-        if sign_on_form(current) is not None:
+        chooser = find_control(current, (TEXT_ME,), ("button",)) is not None
+        if chooser and credentials_sent_at is not None and not code_sent:
+            await complete_verification(session, page, current)
+            code_sent = approval_notified = True
+            continue
+        # The sign-on form can stay behind verification; it is not a rejection.
+        if code_sent:
+            pass
+        elif sign_on_form(current) is not None:
             waiting_since = None
             if credentials_sent_at is None:
                 await fill_login(session, page, current, user, password)
