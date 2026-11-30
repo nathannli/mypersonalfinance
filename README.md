@@ -521,7 +521,8 @@ simulation and CIBC-specific overlap/parity check.
 
 Unknown transactions are categorized by an LLM instead of an interactive
 prompt, so `load-transactions.py` finishes without user input. Existing deterministic matching (card category rules, exact
-merchant auto-match, substring auto-match) always runs first and always wins; a
+merchant auto-match, substring auto-match; a `parents_finance` substring rule of
+five characters or fewer must match a whole word) always runs first and always wins; a
 matched transaction makes no provider request.
 
 ### Environment
