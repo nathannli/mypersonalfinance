@@ -353,6 +353,12 @@ class TestEnrichedPromptIsInert(unittest.TestCase):
         self.assertEqual(document["transaction"]["merchant"], "Acme Widgets")
         self.assertNotIn("allowed_choices", document["transaction"])
 
+    def test_gpt_model_request_omits_temperature(self):
+        payload = build_enriched_request_payload(
+            make_context(), make_packet(), "singularity/gpt-6-luna"
+        )
+        self.assertNotIn("temperature", payload)
+
     def test_request_builder_uses_strict_temperature_zero_schema(self):
         payload = build_enriched_request_payload(
             make_context(), make_packet(), "test-model"

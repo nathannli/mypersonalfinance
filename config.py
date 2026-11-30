@@ -27,7 +27,7 @@ class Config:
         self.llm_api_key = os.getenv("LLM_API_KEY", "")
         self.transaction_llm_model = os.getenv(
             "TRANSACTION_LLM_MODEL",
-            "singularity/claude-haiku-5-5",
+            "singularity/gpt-6-luna",
         )
         # The enriched path reads its own model so pinning the enriched default
         # never changes TRANSACTION_LLM_MODEL (V51).

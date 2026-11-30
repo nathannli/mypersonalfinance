@@ -529,11 +529,15 @@ matched transaction makes no provider request.
 ```sh
 LLM_BASE_URL=http://localhost:10100
 LLM_API_KEY=<key>
-TRANSACTION_LLM_MODEL=singularity/claude-haiku-5-5
+TRANSACTION_LLM_MODEL=singularity/gpt-6-luna
 ENRICHED_TRANSACTION_LLM_MODEL=anthropic/claude-haiku-4-5
 TRANSACTION_LLM_TIMEOUT_SECONDS=120
 TRANSACTION_LLM_MODE=shadow
 ```
+
+Use OpenAI (`gpt-`) models. Requests to them send no `temperature`, because they
+reject `0`; other models are still sent `temperature: 0`.
+These models do not accept the strict reply schema yet.
 
 `ENRICHED_TRANSACTION_LLM_MODEL` governs loading and `--enriched` validation for
 both databases; it defaults to `anthropic/claude-haiku-4-5`.
@@ -614,7 +618,7 @@ its fixed or variable main category is yours. Applying a suggestion is a manual 
 
 ### Cloud and proxy trust
 
-`anthropic/claude-haiku-4-5` and `singularity/claude-haiku-5-5` are
+`anthropic/claude-haiku-4-5` and `singularity/gpt-6-luna` are
 cloud models. Merchant names, amounts, and the live category list for the
 selected database leave the local network when an unknown transaction is
 categorized, and the derived merchant term leaves it during research. The

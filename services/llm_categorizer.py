@@ -25,7 +25,7 @@ from services.transaction_categorization import (
 
 
 DEFAULT_LLM_BASE_URL = "http://localhost:10100"
-DEFAULT_TRANSACTION_LLM_MODEL = "singularity/claude-haiku-5-5"
+DEFAULT_TRANSACTION_LLM_MODEL = "singularity/gpt-6-luna"
 DEFAULT_TRANSACTION_LLM_TIMEOUT_SECONDS = 120.0
 PROMPT_VERSION = "transaction-categorization-v2"
 SCHEMA_VERSION = "transaction-category-response-v1"
@@ -282,6 +282,13 @@ def canonical_response_schema_bytes() -> bytes:
     return canonical_json_bytes(RESPONSE_SCHEMA)
 
 
+def sampling_parameters(model: str) -> dict[str, object]:
+    # OpenAI gpt models reject temperature 0 with HTTP 400.
+    if model.rsplit("/", 1)[-1].startswith("gpt-"):
+        return {}
+    return {"temperature": 0}
+
+
 def build_request_payload(context: CanonicalContext, model: str) -> dict[str, object]:
     return {
         "messages": [
@@ -301,7 +308,7 @@ def build_request_payload(context: CanonicalContext, model: str) -> dict[str, ob
             },
         },
         "stream": False,
-        "temperature": 0,
+        **sampling_parameters(model),
     }
 
 
@@ -606,7 +613,7 @@ def build_enriched_request_payload(
             },
         },
         "stream": False,
-        "temperature": 0,
+        **sampling_parameters(model),
     }
 
 

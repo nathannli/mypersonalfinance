@@ -35,7 +35,7 @@ class TestTransactionLlmConfig(unittest.TestCase):
         self.assertEqual(config.llm_api_key, "")
         self.assertEqual(
             config.transaction_llm_model,
-            "singularity/claude-haiku-5-5",
+            "singularity/gpt-6-luna",
         )
         self.assertEqual(config.transaction_llm_timeout_seconds, 120.0)
         self.assertEqual(config.transaction_llm_mode, "shadow")
@@ -54,7 +54,7 @@ class TestTransactionLlmConfig(unittest.TestCase):
         )
         self.assertEqual(
             config.transaction_llm_model,
-            "singularity/claude-haiku-5-5",
+            "singularity/gpt-6-luna",
         )
 
     def test_reads_the_enriched_model_override(self):

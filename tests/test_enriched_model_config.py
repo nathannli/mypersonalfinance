@@ -57,7 +57,7 @@ class TestConfigModelDefaults(unittest.TestCase):
         )
         self.assertEqual(
             config.transaction_llm_model,
-            "singularity/claude-haiku-5-5",
+            "singularity/gpt-6-luna",
         )
 
     def test_enriched_override_does_not_move_the_legacy_model(self):
