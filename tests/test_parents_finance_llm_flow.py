@@ -408,5 +408,28 @@ class TestTaxonomySnapshotAndContextReason(ParentsFlowTestCase):
         self.assertEqual(self.db.insert_calls, [])
 
 
+class TestParentsSubstringRules(unittest.TestCase):
+    def matcher(self, rule):
+        db = FakeParentsFinanceDB()
+        db.select = lambda query, args=None: [(rule, "Transportation")]
+        return db.get_substring_auto_match_category
+
+    def test_short_rule_must_be_a_whole_word(self):
+        match = self.matcher("esso")
+
+        for merchant in ("ESSO STATION", "NORTH ESSO", "ESSO12 TOWN", "ESSO'S"):
+            self.assertEqual(match(merchant), "Transportation", merchant)
+        for merchant in ("ESPRESSO BAR", "10lessons", "ESSOR", "ÉESSO"):
+            self.assertIsNone(match(merchant), merchant)
+
+    def test_short_rule_ending_in_a_symbol_may_precede_letters(self):
+        self.assertEqual(self.matcher("chq#")("CHQ#Tom"), "Transportation")
+
+    def test_longer_rule_matches_anywhere(self):
+        match = self.matcher("uniqlo")
+
+        self.assertEqual(match("PAYPAL *UNIQLOSHOP"), "Transportation")
+
+
 if __name__ == "__main__":
     unittest.main()
