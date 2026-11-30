@@ -100,6 +100,21 @@ class TestRogersBrowserOSBridge(unittest.TestCase):
             self.assertEqual(download_timeouts, [180])
             self.assertIn(("tabs", {"action": "close", "page": 11}), browser.calls)
 
+    def test_rogers_verification_without_a_usable_number_clicks_nothing(self):
+        chooser = page(
+            "https://selfserve.rogersbank.com/",
+            '- radio "Text me at ***1111" [ref=e1]',
+        )
+        # Number not offered, then variable unset.
+        for suffix in ("3333", ""):
+            browser = ScriptedRogersBrowserOS([])
+            with (
+                patch.dict(os.environ, {"ROGERS_VERIFICATION_PHONE_SUFFIX": suffix}),
+                self.assertRaises(bridge.InteractiveChallengeError),
+            ):
+                asyncio.run(bridge.complete_verification(browser, 11, chooser))
+            self.assertEqual(browser.calls, [])
+
     def test_v1_rogers_malformed_tabs_fails_without_cleanup(self):
         browser = ScriptedRogersBrowserOS(
             [], tabs_reply={"contexts": [{"page": 9, "text": "opened page 9"}]}

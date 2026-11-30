@@ -422,7 +422,8 @@ The Rogers downloader signs in to Rogers Bank self-serve through BrowserOS neo
 and exports the Rogers Red World Elite Mastercard activity as CSV. It reads
 `ROGERS_USER` and `ROGERS_PASSWORD` from the repository `.env`. Rogers' identity
 verification offers several delivery options; the run selects the one ending in
-5162 and reads the texted code from this machine's Messages app
+`ROGERS_VERIFICATION_PHONE_SUFFIX` (the phone's last four digits, in `.env`) and
+reads the texted code from this machine's Messages app
 (`wait_for_sms_code` in `scripts/browser_common.py`), so no one has to relay the
 code. The code is never printed or logged.
 
@@ -466,7 +467,8 @@ Troubleshooting:
 - `did not complete sign-in before the timeout`: sign-in stalled for five
   minutes. Rerun.
 - `did not offer the approved verification option`: the identity dialog changed
-  its options. Check which option ends in 5162 in BrowserOS neo by hand.
+  its options. Check in BrowserOS neo which option ends in
+  `ROGERS_VERIFICATION_PHONE_SUFFIX`.
 - `sent a verification code by SMS but this machine could not read it`: Messages
   access is missing or the code did not arrive in three minutes. Check Full Disk
   Access for the terminal, then rerun.

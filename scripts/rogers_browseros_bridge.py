@@ -4,7 +4,8 @@
 It drives the BrowserOS-managed profile in a new tab, fills credentials only
 after the page origin is confirmed to be a rogersbank.com host, and ends the
 run on a CAPTCHA instead of working around it. Rogers' identity verification
-offers several delivery options; the bridge selects the one ending in 5162,
+offers several delivery options; the bridge selects the one ending in
+ROGERS_VERIFICATION_PHONE_SUFFIX (four digits, from .env),
 reads the SMS code from this machine's Messages database through the shared
 wait_for_sms_code helper, and fills it. It then exports the card activity as
 CSV, one statement month at a time. Every download is saved by the browser as
@@ -17,6 +18,7 @@ nowhere else.
 
 import asyncio
 import logging
+import os
 import re
 import shutil
 import tempfile
@@ -90,7 +92,7 @@ SIGN_IN_BUTTON = "Sign in"
 AUTHENTICATED_MARKER = "Sign Out"
 SIGN_OUT_BUTTON = "Sign Out"
 VERIFICATION_HEADING = "Identity verification"
-VERIFICATION_OPTION_SUFFIX = "5162"
+PHONE_SUFFIX_VARIABLE = "ROGERS_VERIFICATION_PHONE_SUFFIX"
 SEND_CODE_BUTTON = "Send code"
 CODE_FIELD = "Verification Code"
 CONTINUE_BUTTON = "Continue"
@@ -171,10 +173,10 @@ async def fill_login(
     await click(session, page, button[1])
 
 
-def verification_option(current: str) -> str | None:
+def verification_option(current: str, suffix: str) -> str | None:
     """Ref of the identity-verification radio ending in the approved suffix."""
     for _, name, ref in controls(current, ("radio",)):
-        if name.strip().endswith(VERIFICATION_OPTION_SUFFIX):
+        if name.strip().endswith(suffix):
             return ref
     return None
 
@@ -182,12 +184,17 @@ def verification_option(current: str) -> str | None:
 async def complete_verification(
     session: BrowserOSSession, page: int, current: str
 ) -> None:
-    """Answer the identity check with the 5162 option and the Messages code."""
-    ref = verification_option(current)
+    """Answer the identity check with the approved option and the Messages code."""
+    suffix = os.environ.get(PHONE_SUFFIX_VARIABLE, "")
+    # An empty suffix would match every option.
+    if not re.fullmatch(r"\d{4}", suffix):
+        raise InteractiveChallengeError(
+            f"{PHONE_SUFFIX_VARIABLE} must be configured locally as four digits"
+        )
+    ref = verification_option(current, suffix)
     if ref is None:
         raise InteractiveChallengeError(
-            "Rogers did not offer the approved verification option ending "
-            f"{VERIFICATION_OPTION_SUFFIX}"
+            f"Rogers did not offer the approved verification option ending {suffix}"
         )
     await click(session, page, ref)
     current = await snapshot(session, page)

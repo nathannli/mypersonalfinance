@@ -23,6 +23,8 @@ TD_PASSWORD=your_td_password
 TD_VERIFICATION_PHONE_SUFFIX=0000
 ROGERS_USER=your_rogers_bank_username
 ROGERS_PASSWORD=your_rogers_bank_password
+# Last four digits of the phone Rogers texts the verification code to.
+ROGERS_VERIFICATION_PHONE_SUFFIX=0000
 CIBC_USER=your_cibc_card_number
 CIBC_PASSWORD=your_cibc_password
 # Optional: Discord alert bot endpoint. The TD downloader posts here to tell you
