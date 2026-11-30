@@ -19,8 +19,12 @@ SIMPLII_ACCOUNT=
 BROWSEROS_DOWNLOAD_DIR=~/Downloads
 TD_USER=your_td_username_or_access_card_number
 TD_PASSWORD=your_td_password
+# Last four digits of the phone TD texts the verification code to.
+TD_VERIFICATION_PHONE_SUFFIX=0000
 ROGERS_USER=your_rogers_bank_username
 ROGERS_PASSWORD=your_rogers_bank_password
+# Last four digits of the phone Rogers texts the verification code to.
+ROGERS_VERIFICATION_PHONE_SUFFIX=0000
 CIBC_USER=your_cibc_card_number
 CIBC_PASSWORD=your_cibc_password
 # Optional: Discord alert bot endpoint. The TD downloader posts here to tell you
