@@ -92,6 +92,11 @@ def envelope(content):
 
 
 class TestOpenCodexRequest(unittest.TestCase):
+    def test_gpt_model_request_omits_temperature(self):
+        payload = build_request_payload(finance_context(), "singularity/gpt-6-luna")
+
+        self.assertNotIn("temperature", payload)
+
     def test_request_uses_exact_model_temperature_and_strict_schema(self):
         context = finance_context()
         model = "SingularityApiDev/deepseek-v4-flash-0731"
