@@ -29,7 +29,7 @@ DEFAULT_TRANSACTION_LLM_MODEL = "singularity/gpt-6-luna"
 DEFAULT_TRANSACTION_LLM_TIMEOUT_SECONDS = 120.0
 PROMPT_VERSION = "transaction-categorization-v2"
 SCHEMA_VERSION = "transaction-category-response-v2"
-ENRICHED_PROMPT_VERSION = "transaction-categorization-enriched-v3"
+ENRICHED_PROMPT_VERSION = "transaction-categorization-enriched-v4"
 ENRICHED_SCHEMA_VERSION = "transaction-category-enriched-response-v2"
 PARENTS_ENRICHED_PROMPT_VERSION = "transaction-categorization-enriched-parents-v1"
 PARENTS_ENRICHED_SCHEMA_VERSION = "transaction-category-enriched-parents-response-v2"
@@ -86,6 +86,8 @@ Apply these versioned category precedents consistently:
 - Misc / Subscriptions includes recurring software or data-tool fees that do not primarily provide AI, including a service whose evidence advertises an explicit recurring monthly or yearly fee. Examples include Bitwarden, GitKraken, and financial-data tools.
 - Shopping / Misc includes dollar stores and generic retail purchases when no more specific Shopping choice fits.
 Apply these user-confirmed merchant precedents when the descriptor matches and the packet supports the named service:
+- A cat cafe is Entertainment / Other, not Food / Eating Out.
+- Grok by xAI is Coding / AI.
 - Chefs Hall in Toronto is Food / Eating Out. A specific restaurant stall is optional because the user treats the venue's charges as restaurant purchases.
 - For this user's Moonshot AI Pte. Ltd. Singapore descriptor, use Coding / AI when the packet supports Moonshot AI's developer products. The user has ruled out the e-commerce optimization business for this descriptor. Cite the evidence for the AI developer service.
 - A combined GEORGE / Verity / Ivy descriptor identifies a property with multiple services. Abstain if no evidence identifies the specific service purchased.

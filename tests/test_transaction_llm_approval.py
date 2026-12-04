@@ -429,7 +429,7 @@ class TestFinanceEnrichedApprovalIsPinned(unittest.TestCase):
                 "mode": "write",
                 "model": "exact-model-id",
                 "packet_identity_sha256": "17109dbeabab93029075a5b07aa3f9c500aed01ea4bcd299bda7960708137aaf",
-                "prompt_sha256": "14a6e9f329d50082bf785c3edb4078849e527c25b3505d8535262f90002c9a4f",
+                "prompt_sha256": "6bac54343015cbb691965201f431c060fa05b73b0276b13d6a7039c585063a4e",
                 "protocol": "enriched",
                 "schema_sha256": "8f0ec363f99c7b2b679bd026de21dd4e6858e9bfd612f1ac2d54b3e5a5e105e2",
                 "taxonomy_sha256": "0bda3691344dfa35460404e2aff8f4425c1c36323244044f0d451c705bdd98db",

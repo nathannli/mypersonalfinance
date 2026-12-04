@@ -209,7 +209,7 @@ class TestFinanceIdentityIsPinned(unittest.TestCase):
         for payload, digest in (
             (
                 canonical_enriched_prompt_bytes(),
-                "14a6e9f329d50082bf785c3edb4078849e527c25b3505d8535262f90002c9a4f",
+                "6bac54343015cbb691965201f431c060fa05b73b0276b13d6a7039c585063a4e",
             ),
             (
                 canonical_enriched_response_schema_bytes(),
@@ -219,7 +219,7 @@ class TestFinanceIdentityIsPinned(unittest.TestCase):
                 build_enriched_request_bytes(
                     self.context, self.packet, "exact-model-id"
                 ),
-                "287c97845f3728fab48b46ff2323304c8b0bb7248e010e968dc52f0821e48d6a",
+                "e1190ff584a2177c0943dedfa96a0daa3feaa0707ed3ae761d5a3152069f36da",
             ),
         ):
             self.assertEqual(hashlib.sha256(payload).hexdigest(), digest)
@@ -237,7 +237,7 @@ class TestFinanceIdentityIsPinned(unittest.TestCase):
                 "transaction-web-research-v1",
                 "merchant-research-v2",
                 "exact-model-id",
-                "transaction-categorization-enriched-v3",
+                "transaction-categorization-enriched-v4",
                 "transaction-category-enriched-response-v2",
                 "shadow",
             ),
@@ -262,7 +262,7 @@ class TestEnrichedConstants(unittest.TestCase):
         from services.llm_categorizer import PROMPT_VERSION, SCHEMA_VERSION
 
         self.assertEqual(
-            ENRICHED_PROMPT_VERSION, "transaction-categorization-enriched-v3"
+            ENRICHED_PROMPT_VERSION, "transaction-categorization-enriched-v4"
         )
         self.assertNotEqual(ENRICHED_PROMPT_VERSION, PROMPT_VERSION)
         self.assertNotEqual(ENRICHED_SCHEMA_VERSION, SCHEMA_VERSION)
@@ -340,6 +340,8 @@ class TestEnrichedPromptIsInert(unittest.TestCase):
             "financial-data tools",
             "explicit recurring monthly or yearly fee",
             "shopping / misc",
+            "a cat cafe is entertainment / other",
+            "grok by xai is coding / ai",
         ):
             with self.subTest(precedent=precedent):
                 self.assertIn(precedent, prompt)
