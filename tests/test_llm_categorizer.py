@@ -11,6 +11,7 @@ from services.llm_categorizer import (
     canonical_prompt_bytes,
     canonical_response_schema_bytes,
     normalize_base_url,
+    parse_provider_content,
 )
 from services.transaction_categorization import (
     ProviderAction,
@@ -127,6 +128,12 @@ class TestOpenCodexRequest(unittest.TestCase):
             json.loads(canonical_response_schema_bytes()),
         )
 
+    def test_schema_root_is_an_object_without_one_of(self):
+        raw = canonical_response_schema_bytes()
+
+        self.assertEqual(json.loads(raw)["type"], "object")
+        self.assertNotIn(b"oneOf", raw)
+
     def test_base_url_normalization_and_endpoint(self):
         self.assertEqual(
             normalize_base_url(" http://localhost:10100/ "), "http://localhost:10100"
@@ -180,6 +187,15 @@ class TestOpenCodexCategorizer(unittest.TestCase):
         self.assertEqual(result.action, ProviderAction.ABSTAIN)
         self.assertIsNone(result.choice_id)
         self.assertEqual(result.reason, UnresolvedReason.ABSTAINED)
+
+    def test_wrapped_decision_matches_the_bare_reply(self):
+        context = finance_context()
+        bare = '{"action": "select", "choice_id": 36}'
+
+        self.assertEqual(
+            parse_provider_content('{"decision": %s}' % bare, context),
+            parse_provider_content(bare, context),
+        )
 
     def test_fenced_json_select_is_accepted(self):
         context = finance_context()

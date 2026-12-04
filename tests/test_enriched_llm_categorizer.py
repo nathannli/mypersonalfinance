@@ -191,7 +191,7 @@ def expect_abstain(decision) -> EnrichedAbstain:
 
 
 class TestFinanceIdentityIsPinned(unittest.TestCase):
-    """V1: literals from before parents_finance joined the enriched path.
+    """V1: pinned finance literals; prompt and suggestion id predate parents_finance.
 
     A change here invalidates the live finance approval.
     """
@@ -213,13 +213,13 @@ class TestFinanceIdentityIsPinned(unittest.TestCase):
             ),
             (
                 canonical_enriched_response_schema_bytes(),
-                "49b55f31938de74d7eeefc0d9f7110acbb8653b84828de7a46e59dd72aa26a3a",
+                "8f0ec363f99c7b2b679bd026de21dd4e6858e9bfd612f1ac2d54b3e5a5e105e2",
             ),
             (
                 build_enriched_request_bytes(
                     self.context, self.packet, "exact-model-id"
                 ),
-                "afb7c90b8fd1d31f51310630ef98a0b94af74a7e1c9fbda3282957edb177ae60",
+                "287c97845f3728fab48b46ff2323304c8b0bb7248e010e968dc52f0821e48d6a",
             ),
         ):
             self.assertEqual(hashlib.sha256(payload).hexdigest(), digest)
@@ -238,7 +238,7 @@ class TestFinanceIdentityIsPinned(unittest.TestCase):
                 "merchant-research-v2",
                 "exact-model-id",
                 "transaction-categorization-enriched-v3",
-                "transaction-category-enriched-response-v1",
+                "transaction-category-enriched-response-v2",
                 "shadow",
             ),
         )
@@ -278,15 +278,26 @@ class TestEnrichedConstants(unittest.TestCase):
         self.assertNotIn(b": ", first)
 
     def test_schema_rejects_unknown_keys_on_every_action(self):
-        for shape in ENRICHED_RESPONSE_SCHEMA["oneOf"]:
+        for shape in ENRICHED_RESPONSE_SCHEMA["properties"]["decision"]["anyOf"]:
             with self.subTest(action=shape["properties"]["action"]["const"]):
                 self.assertFalse(shape["additionalProperties"])
                 self.assertEqual(set(shape["required"]), set(shape["properties"]))
 
+    def test_schema_root_is_an_object_without_one_of(self):
+        # OpenAI strict mode rejects a root union and oneOf anywhere.
+        for database in ("finance", "parents_finance"):
+            with self.subTest(database=database):
+                raw = canonical_enriched_response_schema_bytes(database)
+                schema = json.loads(raw)
+                self.assertEqual(schema["type"], "object")
+                self.assertEqual(schema["required"], ["decision"])
+                self.assertFalse(schema["additionalProperties"])
+                self.assertNotIn(b"oneOf", raw)
+
     def test_schema_declares_both_action_bounds(self):
         by_action = {
             shape["properties"]["action"]["const"]: shape
-            for shape in ENRICHED_RESPONSE_SCHEMA["oneOf"]
+            for shape in ENRICHED_RESPONSE_SCHEMA["properties"]["decision"]["anyOf"]
         }
         self.assertEqual(set(by_action), {"select", "suggest_new", "abstain"})
         for action in ("select", "suggest_new"):
@@ -411,6 +422,33 @@ class TestEnrichedSelect(unittest.TestCase):
         self.assertEqual(decision.choice_id, 11)
         self.assertEqual(decision.evidence_urls, (CATEGORY_URL,))
         self.assertEqual(decision.context_fingerprint, make_context().fingerprint)
+
+    def test_wrapped_decision_is_accepted_for_every_action(self):
+        for payload in (
+            select_payload(),
+            suggestion_payload(evidence_urls=[CATEGORY_URL]),
+            abstain_payload(),
+        ):
+            with self.subTest(action=payload["action"]):
+                self.assertEqual(
+                    parse_enriched_provider_content(
+                        json.dumps({"decision": payload}),
+                        make_context(),
+                        make_packet(),
+                    ),
+                    parse_enriched_provider_content(
+                        json.dumps(payload), make_context(), make_packet()
+                    ),
+                )
+
+    def test_malformed_wrapper_is_rejected(self):
+        for payload in (
+            {"decision": select_payload(), "extra": 1},
+            {"decision": {"decision": select_payload()}},
+            {"decision": "select"},
+        ):
+            with self.subTest(payload=payload):
+                self.assertIs(error_reason(payload), UnresolvedReason.MALFORMED)
 
     def test_unoffered_choice_is_invalid_choice(self):
         self.assertIs(

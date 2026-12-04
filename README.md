@@ -544,7 +544,6 @@ TRANSACTION_LLM_MODE=shadow
 
 Use OpenAI (`gpt-`) models. Requests to them send no `temperature`, because they
 reject `0`; other models are still sent `temperature: 0`.
-These models do not accept the strict reply schema yet.
 
 `ENRICHED_TRANSACTION_LLM_MODEL` governs loading and `--enriched` validation for
 both databases; it defaults to `anthropic/claude-haiku-4-5`.
