@@ -431,7 +431,7 @@ class TestFinanceEnrichedApprovalIsPinned(unittest.TestCase):
                 "packet_identity_sha256": "17109dbeabab93029075a5b07aa3f9c500aed01ea4bcd299bda7960708137aaf",
                 "prompt_sha256": "14a6e9f329d50082bf785c3edb4078849e527c25b3505d8535262f90002c9a4f",
                 "protocol": "enriched",
-                "schema_sha256": "49b55f31938de74d7eeefc0d9f7110acbb8653b84828de7a46e59dd72aa26a3a",
+                "schema_sha256": "8f0ec363f99c7b2b679bd026de21dd4e6858e9bfd612f1ac2d54b3e5a5e105e2",
                 "taxonomy_sha256": "0bda3691344dfa35460404e2aff8f4425c1c36323244044f0d451c705bdd98db",
             },
         )
