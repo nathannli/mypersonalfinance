@@ -224,8 +224,12 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
                 self.enterContext(patch.object(bridge, "authenticate", authenticate))
                 self.enterContext(patch.object(bridge, "export_activity", export))
                 self.enterContext(
-                    patch.object(
-                        bridge, "browseros_mcp_url", lambda: "http://127.0.0.1/mcp"
+                    patch("scripts.browseros_common.SIGN_OUT_SETTLE_SECONDS", 0)
+                )
+                self.enterContext(
+                    patch(
+                        "scripts.browseros_common.browseros_mcp_url",
+                        lambda: "http://127.0.0.1/mcp",
                     )
                 )
                 if fails:

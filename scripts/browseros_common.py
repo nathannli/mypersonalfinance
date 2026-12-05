@@ -10,13 +10,16 @@ import logging
 import os
 import re
 import select
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 import urllib.request
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlparse
@@ -37,6 +40,7 @@ INTERACTIVE_PATTERN = re.compile(
     r'^\s*- (combobox|textbox|radio|button|checkbox|link|menuitem) "'
 )
 ALERT_TIMEOUT_SECONDS = 10
+SIGN_OUT_SETTLE_SECONDS = 2
 
 
 class BrowserOSSession(Protocol):
@@ -295,7 +299,23 @@ async def click(session: BrowserOSSession, page: int, ref: str) -> None:
 
 
 class InteractiveChallengeError(RuntimeError):
-    """Simplii asked for something only a human can complete."""
+    """A bank asked for something only a human can complete."""
+
+
+def require_no_interactive_challenge(
+    current: str,
+    *,
+    bank: str,
+    markers: tuple[str, ...],
+    error: type[RuntimeError] = InteractiveChallengeError,
+    allow: tuple[str, ...] = (),
+) -> None:
+    """Raise when a marker shows, unless an `allow` text marks the page as safe."""
+    normalized = current.lower()
+    if any(text in normalized for text in allow):
+        return
+    if any(marker in normalized for marker in markers):
+        raise error(f"{bank} requires an interactive security challenge")
 
 
 def page_url(current: str) -> str:
@@ -376,6 +396,30 @@ async def act(
     )
 
 
+async def wait_for(
+    session: BrowserOSSession,
+    page: int,
+    predicate: Callable[[str], bool],
+    description: str,
+    *,
+    bank: str,
+    error: type[RuntimeError] = RuntimeError,
+    check: Callable[[str], object] | None = None,
+    timeout: float = ACTION_TIMEOUT_SECONDS,
+    poll_seconds: float = 0.5,
+) -> str:
+    """Poll snapshots until `predicate` holds; `check` may raise on each one."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        current = await snapshot(session, page)
+        if check is not None:
+            check(current)
+        if predicate(current):
+            return current
+        await asyncio.sleep(poll_seconds)
+    raise error(f"Timed out waiting for {bank} {description}")
+
+
 def control_named(current: str, name: str, roles: tuple[str, ...]) -> str | None:
     """Ref of the control whose whole name is `name`, ignoring case and padding."""
     for _, found, ref in controls(current, roles):
@@ -391,6 +435,20 @@ def require_named(current: str, name: str, roles: tuple[str, ...], error: str) -
     return ref
 
 
+def required(
+    current: str,
+    name: str,
+    roles: tuple[str, ...] = ("button",),
+    *,
+    bank: str,
+    error: type[RuntimeError],
+) -> str:
+    ref = control_named(current, name, roles)
+    if ref is None:
+        raise error(f"{bank} page changed: {name} unavailable")
+    return ref
+
+
 def refs_for_role(current: str, role: str) -> list[str]:
     return re.findall(rf"- {re.escape(role)}\b[^\n]*\[ref=(e\d+)\]", current)
 
@@ -401,6 +459,53 @@ def button_ref(current: str, name: str) -> str | None:
         current,
     )
     return match.group(1) if match else None
+
+
+@asynccontextmanager
+async def task_tab(
+    session_factory: BrowserOSSessionFactory,
+    url: str,
+    *,
+    bank: str,
+    log: logging.Logger,
+    workdir_prefix: str,
+    origin_check: Callable[[str], object],
+    sign_out_names: tuple[str, ...],
+    sign_out_roles: tuple[str, ...],
+) -> AsyncIterator[tuple[BrowserOSSession, int, Path]]:
+    """Yield (session, page, workdir) for one task-owned tab.
+
+    On exit it signs out, but only on the bank's verified origin, and closes
+    only the page it opened. The work folder is the caller's on success and
+    removed here on any failure.
+    """
+    workdir = Path(tempfile.mkdtemp(prefix=workdir_prefix))
+    try:
+        async with session_factory(browseros_mcp_url()) as session:
+            page = page_from_response(
+                await session.call("tabs", {"action": "new", "url": url})
+            )
+            try:
+                yield session, page, workdir
+            finally:
+                try:
+                    current = await snapshot(session, page)
+                    origin_check(current)
+                    button = find_control(current, sign_out_names, sign_out_roles)
+                    if button:
+                        await click(session, page, button[1])
+                        # Let the sign-out request leave before the tab closes.
+                        await asyncio.sleep(SIGN_OUT_SETTLE_SECONDS)
+                except Exception:
+                    log.warning("%s sign-out could not be confirmed", bank)
+                finally:
+                    try:
+                        await session.call("tabs", {"action": "close", "page": page})
+                    except Exception:
+                        log.warning("%s task tab could not be closed", bank)
+    except BaseException:
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise
 
 
 def send_alert(message: str) -> None:

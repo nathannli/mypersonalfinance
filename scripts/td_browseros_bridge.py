@@ -20,14 +20,14 @@ import asyncio
 import logging
 import os
 import re
-import shutil
-import tempfile
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
+from scripts import browseros_common as common
 from scripts.browseros_common import (
     BrowserOSSession,
     BrowserOSSessionFactory,
@@ -35,16 +35,17 @@ from scripts.browseros_common import (
     InteractiveChallengeError,
     NO_ACTIVE_PAGE_ERROR,
     act,
-    browseros_mcp_url,
     click,
+    control_named,
     controls,
     displayed_value,
     download_path,
     find_control,
-    page_from_response,
     page_url,
+    require_named,
     send_alert,
     snapshot,
+    task_tab,
 )
 from scripts.browser_common import move_download, wait_for_sms_code
 
@@ -150,10 +151,11 @@ def require_td_url(current: str) -> str:
     return url
 
 
-def require_no_interactive_challenge(current: str) -> None:
-    normalized = current.lower()
-    if any(marker in normalized for marker in CHALLENGE_MARKERS):
-        raise InteractiveChallengeError("TD requires an interactive security challenge")
+require_no_interactive_challenge = partial(
+    common.require_no_interactive_challenge,
+    bank="TD",
+    markers=CHALLENGE_MARKERS,
+)
 
 
 def user_control(current: str) -> tuple[str, str] | None:
@@ -364,38 +366,7 @@ async def authenticate(
     raise InteractiveChallengeError("TD did not complete sign-in before the timeout")
 
 
-async def wait_for(
-    session: BrowserOSSession,
-    page: int,
-    predicate: Callable[[str], bool],
-    description: str,
-    *,
-    timeout: float = ACTION_TIMEOUT_SECONDS,
-    poll_seconds: float = 0.5,
-) -> str:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        current = await snapshot(session, page)
-        require_no_interactive_challenge(current)
-        if predicate(current):
-            return current
-        await asyncio.sleep(poll_seconds)
-    raise RuntimeError(f"Timed out waiting for TD {description}")
-
-
-def control_named(current: str, name: str, roles: tuple[str, ...]) -> str | None:
-    """Ref of the control whose whole name is `name`, ignoring case and padding."""
-    for _, found, ref in controls(current, roles):
-        if found.strip().lower() == name.lower():
-            return ref
-    return None
-
-
-def require_named(current: str, name: str, roles: tuple[str, ...], error: str) -> str:
-    ref = control_named(current, name, roles)
-    if ref is None:
-        raise RuntimeError(error)
-    return ref
+wait_for = partial(common.wait_for, bank="TD", check=require_no_interactive_challenge)
 
 
 def dialog_block(current: str) -> str:
@@ -721,18 +692,6 @@ async def export_visa(
     return files
 
 
-async def sign_out(session: BrowserOSSession, page: int) -> None:
-    """Best effort: leave no signed-in parents session behind."""
-    try:
-        current = await snapshot(session, page)
-        ref = control_named(current, LOGOUT_LINK, ("link",))
-        if ref is not None:
-            await click(session, page, ref)
-            await asyncio.sleep(2)
-    except RuntimeError:
-        pass
-
-
 async def run_download(
     account: str,
     since: date,
@@ -750,31 +709,25 @@ async def run_download(
     if account not in ACCOUNT_MARKERS:
         raise ValueError(f"unknown TD account: {account}")
     require_history_window(since)
-    workdir = Path(tempfile.mkdtemp(prefix="td-export-"))
-    try:
-        async with session_factory(browseros_mcp_url()) as session:
-            page = page_from_response(
-                await session.call("tabs", {"action": "new", "url": LOGIN_URL})
-            )
-            try:
-                accounts_page = await authenticate(session, page, user, password)
-                export = export_debit if account == "debit" else export_visa
-                files = await export(
-                    session,
-                    page,
-                    accounts_page,
-                    since,
-                    min(until, date.today()),
-                    workdir,
-                )
-                logger.info("TD exported %s activity (%s file(s))", account, len(files))
-                return files
-            finally:
-                await sign_out(session, page)
-                try:
-                    await session.call("tabs", {"action": "close", "page": page})
-                except RuntimeError:
-                    pass
-    except BaseException:
-        shutil.rmtree(workdir, ignore_errors=True)
-        raise
+    async with task_tab(
+        session_factory,
+        LOGIN_URL,
+        bank="TD",
+        log=logger,
+        workdir_prefix="td-export-",
+        origin_check=require_td_url,
+        sign_out_names=(LOGOUT_LINK,),
+        sign_out_roles=("link",),
+    ) as (session, page, workdir):
+        accounts_page = await authenticate(session, page, user, password)
+        export = export_debit if account == "debit" else export_visa
+        files = await export(
+            session,
+            page,
+            accounts_page,
+            since,
+            min(until, date.today()),
+            workdir,
+        )
+        logger.info("TD exported %s activity (%s file(s))", account, len(files))
+        return files

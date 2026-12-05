@@ -20,9 +20,11 @@ import re
 import sys
 import time
 from datetime import date, datetime, timezone
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
+from scripts import browseros_common as common
 from scripts.browseros_common import (
     BrowserOSSession,
     BrowserOSSessionFactory,
@@ -239,31 +241,14 @@ def is_authenticated_page(current: str) -> bool:
     return AUTHENTICATED_MARKER.lower() in current.lower()
 
 
-def require_no_interactive_challenge(current: str) -> None:
-    normalized = current.lower()
-    if any(marker in normalized for marker in CHALLENGE_MARKERS):
-        raise InteractiveChallengeError(
-            "Simplii requires an interactive security challenge"
-        )
+require_no_interactive_challenge = partial(
+    common.require_no_interactive_challenge,
+    bank="Simplii",
+    markers=CHALLENGE_MARKERS,
+)
 
 
-async def wait_for(
-    session: BrowserOSSession,
-    page: int,
-    predicate,
-    description: str,
-    *,
-    timeout: float = ACTION_TIMEOUT_SECONDS,
-    poll_seconds: float = 0.5,
-) -> str:
-    deadline = time.monotonic() + timeout
-    current = ""
-    while time.monotonic() < deadline:
-        current = await snapshot(session, page)
-        if predicate(current):
-            return current
-        await asyncio.sleep(poll_seconds)
-    raise RuntimeError(f"Timed out waiting for Simplii {description}")
+wait_for = partial(common.wait_for, bank="Simplii")
 
 
 async def fill_login(

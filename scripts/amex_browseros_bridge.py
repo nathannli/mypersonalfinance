@@ -5,6 +5,7 @@ import os
 import re
 import time
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -13,6 +14,7 @@ from dotenv import load_dotenv
 from fastmcp import FastMCP
 
 from scripts.browser_common import move_download, validate_download
+from scripts import browseros_common as common
 from scripts.browseros_common import (
     BrowserOSSession,
     BrowserOSSessionFactory,
@@ -187,13 +189,13 @@ async def click_login_in_page(session: BrowserOSSession, page: int) -> None:
     )
 
 
-def require_no_interactive_challenge(current: str) -> None:
-    normalized = current.lower()
-    if "security verification: trust device" in normalized:
-        return
-    challenge_markers = ("captcha", "security verification", "verify your identity")
-    if any(marker in normalized for marker in challenge_markers):
-        raise RuntimeError("Amex requires an interactive security challenge")
+require_no_interactive_challenge = partial(
+    common.require_no_interactive_challenge,
+    bank="Amex",
+    markers=("captcha", "security verification", "verify your identity"),
+    error=RuntimeError,
+    allow=("security verification: trust device",),
+)
 
 
 async def complete_trust_device(

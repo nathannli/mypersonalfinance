@@ -5,27 +5,26 @@ import asyncio
 import calendar
 import logging
 import os
-import shutil
-import tempfile
 import time
 from datetime import date
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
+from scripts import browseros_common as common
 from scripts.browseros_common import (
     FastMCPBrowserOSSession,
     act,
-    browseros_mcp_url,
     click,
     control_named,
     controls,
     download_path,
     find_control,
-    page_from_response,
     page_url,
     read_verification_code,
     send_alert,
     snapshot,
+    task_tab,
 )
 from scripts.browser_common import move_download
 
@@ -77,22 +76,10 @@ def check_page(current: str) -> None:
         )
 
 
-def required(current: str, name: str, roles=("button",)) -> str:
-    ref = control_named(current, name, roles)
-    if ref is None:
-        raise CibcError(f"CIBC page changed: {name} unavailable")
-    return ref
+required = partial(common.required, bank="CIBC", error=CibcError)
 
 
-async def wait_for(session, page, predicate, description, *, timeout=30):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        current = await snapshot(session, page)
-        check_page(current)
-        if predicate(current):
-            return current
-        await asyncio.sleep(0.5)
-    raise CibcError(f"Timed out waiting for CIBC {description}")
+wait_for = partial(common.wait_for, bank="CIBC", error=CibcError, check=check_page)
 
 
 def code_field(current: str):
@@ -283,31 +270,15 @@ async def run_download(
 ) -> list[Path]:
     if since < date(2011, 12, 11) or until < since:
         raise ValueError("Invalid CIBC history range")
-    workdir = Path(tempfile.mkdtemp(prefix="cibc-export-"))
-    try:
-        async with session_factory(browseros_mcp_url()) as session:
-            page = page_from_response(
-                await session.call("tabs", {"action": "new", "url": LOGIN_URL})
-            )
-            try:
-                await authenticate(session, page, user, password)
-                return await export_activity(session, page, since, until, workdir)
-            finally:
-                try:
-                    current = await snapshot(session, page)
-                    require_origin(current)
-                    button = find_control(
-                        current, ("Sign out", "Sign off"), ("button", "link")
-                    )
-                    if button:
-                        await click(session, page, button[1])
-                except Exception:
-                    logger.warning("CIBC sign-out could not be confirmed")
-                finally:
-                    try:
-                        await session.call("tabs", {"action": "close", "page": page})
-                    except Exception:
-                        logger.warning("CIBC task tab could not be closed")
-    except BaseException:
-        shutil.rmtree(workdir, ignore_errors=True)
-        raise
+    async with task_tab(
+        session_factory,
+        LOGIN_URL,
+        bank="CIBC",
+        log=logger,
+        workdir_prefix="cibc-export-",
+        origin_check=require_origin,
+        sign_out_names=("Sign out", "Sign off"),
+        sign_out_roles=("button", "link"),
+    ) as (session, page, workdir):
+        await authenticate(session, page, user, password)
+        return await export_activity(session, page, since, until, workdir)

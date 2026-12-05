@@ -1,5 +1,6 @@
 import ast
 import asyncio
+import logging
 import os
 import pty
 import re
@@ -54,6 +55,35 @@ class TestNoCrossBankImports(unittest.TestCase):
         for path in [*paths, SCRIPTS / "browseros_common.py"]:
             with self.subTest(module=path.stem):
                 self.assertEqual(bank_imports(path), [])
+
+
+def function_bodies(path: Path) -> dict[str, str]:
+    """Top-level function name -> AST of its body, docstring dropped."""
+    bodies = {}
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        body = node.body
+        if ast.get_docstring(node) is not None:
+            body = body[1:]
+        bodies[node.name] = ast.dump(ast.Module(body=body, type_ignores=[]))
+    return bodies
+
+
+class TestNoCopiedHelpers(unittest.TestCase):
+    def test_no_bridge_function_repeats_a_common_body(self):
+        shared = {
+            body: name
+            for name, body in function_bodies(SCRIPTS / "browseros_common.py").items()
+        }
+        for path in sorted(SCRIPTS.glob("*_browseros_bridge.py")):
+            with self.subTest(module=path.stem):
+                copies = [
+                    f"{name} copies browseros_common.{shared[body]}"
+                    for name, body in function_bodies(path).items()
+                    if body in shared
+                ]
+                self.assertEqual(copies, [])
 
 
 class TestBrowserOSCommon(unittest.TestCase):
@@ -253,6 +283,136 @@ class TestBrowserOSCommon(unittest.TestCase):
         finally:
             os.close(master)
             os.close(slave)
+
+
+HOME = (
+    '[UNTRUSTED_PAGE_CONTENT origin=https://bank.test/home]\n- link "Sign out" [ref=e9]'
+)
+
+
+class TabSession:
+    def __init__(self, tabs_reply="Created page 42", close_fails=False):
+        self.tabs_reply = tabs_reply
+        self.close_fails = close_fails
+        self.calls = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return None
+
+    async def call(self, name, args, **kwargs):
+        self.calls.append((name, args))
+        if name == "tabs" and args["action"] == "new":
+            return self.tabs_reply
+        if name == "tabs" and self.close_fails:
+            raise RuntimeError("tab already gone")
+        return HOME if name == "snapshot" else ""
+
+    def tabs(self):
+        return [args for name, args in self.calls if name == "tabs"]
+
+    def clicks(self):
+        return [args["ref"] for name, args in self.calls if name == "act"]
+
+
+class TestTaskTab(unittest.TestCase):
+    """V3-V5: one owned tab, origin-gated sign-out, folder gone on failure."""
+
+    def setUp(self):
+        self.enterContext(patch.object(common, "SIGN_OUT_SETTLE_SECONDS", 0))
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(common.tempfile, "tempdir", root))
+        self.root = Path(root)
+
+    def run_tab(self, session, body, origin_check=lambda _: None):
+        async def go():
+            async with common.task_tab(
+                lambda _: session,
+                "https://bank.test/login",
+                bank="Bank",
+                log=logging.getLogger("bank_browseros_bridge"),
+                workdir_prefix="bank-export-",
+                origin_check=origin_check,
+                sign_out_names=("Sign out",),
+                sign_out_roles=("link",),
+            ) as (_, page, workdir):
+                self.assertEqual(page, 42)
+                return await body(workdir)
+
+        return asyncio.run(go())
+
+    def test_success_signs_out_and_closes_only_its_tab(self):
+        session = TabSession()
+
+        async def body(workdir):
+            (workdir / "export.csv").write_text("synthetic")
+            return workdir
+
+        workdir = self.run_tab(session, body)
+        self.assertEqual(session.clicks(), ["e9"])
+        self.assertEqual(
+            session.tabs(),
+            [
+                {"action": "new", "url": "https://bank.test/login"},
+                {"action": "close", "page": 42},
+            ],
+        )
+        self.assertTrue((workdir / "export.csv").exists())
+
+    def test_failure_removes_the_folder_and_still_closes_its_tab(self):
+        session = TabSession()
+
+        async def body(workdir):
+            (workdir / "export.csv").write_text("synthetic")
+            raise RuntimeError("Synthetic failure")
+
+        with self.assertRaisesRegex(RuntimeError, "Synthetic failure"):
+            self.run_tab(session, body)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(session.clicks(), ["e9"])
+        self.assertEqual(session.tabs()[1:], [{"action": "close", "page": 42}])
+
+    def test_off_origin_page_is_not_signed_out(self):
+        session = TabSession()
+
+        def origin_check(_):
+            raise RuntimeError("Refusing action outside bank.test")
+
+        async def body(workdir):
+            return None
+
+        with self.assertLogs("bank_browseros_bridge", "WARNING") as logs:
+            self.run_tab(session, body, origin_check)
+        self.assertEqual(session.clicks(), [])
+        self.assertEqual(
+            [r.getMessage() for r in logs.records],
+            ["Bank sign-out could not be confirmed"],
+        )
+        self.assertEqual(session.tabs()[1:], [{"action": "close", "page": 42}])
+
+    def test_close_failure_is_logged(self):
+        async def body(workdir):
+            return None
+
+        with self.assertLogs("bank_browseros_bridge", "WARNING") as logs:
+            self.run_tab(TabSession(close_fails=True), body)
+        self.assertEqual(
+            [r.getMessage() for r in logs.records],
+            ["Bank task tab could not be closed"],
+        )
+
+    def test_unparsed_tab_closes_nothing_and_removes_the_folder(self):
+        session = TabSession(tabs_reply={"contexts": []})
+
+        async def body(workdir):
+            self.fail("body must not run")
+
+        with self.assertRaises(RuntimeError):
+            self.run_tab(session, body)
+        self.assertEqual([name for name, _ in session.calls], ["tabs"])
+        self.assertEqual(list(self.root.iterdir()), [])
 
 
 if __name__ == "__main__":
