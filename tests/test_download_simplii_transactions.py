@@ -8,8 +8,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-from polars.exceptions import ColumnNotFoundError
-
+from scripts import download_cli
 from scripts import download_simplii_transactions as downloader
 
 FIXTURE = Path(__file__).parent / "fixtures" / "simplii_visa.csv"
@@ -39,7 +38,7 @@ class TestDownloader(unittest.TestCase):
 
     def test_since_is_required(self):
         with self.assertRaises(SystemExit):
-            downloader.parse_args(
+            download_cli.parser(downloader.SPEC).parse_args(
                 [
                     "--output-dir",
                     "/tmp/x",
@@ -62,7 +61,7 @@ class TestDownloader(unittest.TestCase):
     def test_existing_output_fails_before_browser(self, run_scrape):
         env = {"SIMPLII_USER": "u", "SIMPLII_PASSWORD": "p"}
         with patch.dict(os.environ, env), tempfile.TemporaryDirectory() as directory:
-            target = downloader.destination(Path(directory), "visa", date(2026, 9, 1))
+            target = Path(directory) / f"simplii-visa-2026-09-01-{date.today()}.csv"
             target.write_bytes(b"keep")
             with self.assertRaises(FileExistsError):
                 downloader.run(Path(directory), "finance", "visa", date(2026, 9, 1))
@@ -85,7 +84,8 @@ class TestDownloader(unittest.TestCase):
                 self.assertLogs(downloader.logger) as logs,
             ):
                 saved = downloader.run(output_dir, "finance", "visa", date(2026, 9, 1))
-            self.assertTrue(saved.exists())
+            self.assertEqual(saved.read_bytes(), FIXTURE.read_bytes())
+            self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
             self.assertFalse(staged_path.exists())
         self.assertEqual(
             saved.name, f"simplii-visa-2026-09-01-{date.today().isoformat()}.csv"
@@ -181,7 +181,8 @@ class TestDownloader(unittest.TestCase):
         scrape.assert_not_called()
 
     def test_parse_args_accepts_an_optional_until(self):
-        args = downloader.parse_args(
+        parse_args = download_cli.parser(downloader.SPEC).parse_args
+        args = parse_args(
             [
                 "--output-dir",
                 "/tmp",
@@ -197,7 +198,7 @@ class TestDownloader(unittest.TestCase):
         )
         self.assertEqual(args.until, date(2026, 9, 15))
         self.assertIsNone(
-            downloader.parse_args(
+            parse_args(
                 [
                     "--output-dir",
                     "/tmp",
@@ -246,9 +247,10 @@ class TestDownloader(unittest.TestCase):
                 return staged_path
 
             with patch.object(downloader, "run_scrape", side_effect=fake_scrape):
-                with self.assertRaises(ColumnNotFoundError):
+                with self.assertRaisesRegex(RuntimeError, "parser validation"):
                     downloader.run(Path(directory), "finance", "visa", date(2026, 9, 1))
             self.assertEqual(list(Path(directory).glob("simplii-*.csv")), [])
+            self.assertFalse(staged_path.exists())
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ raw exports, validate with the bank's parser, and print the loader command.
 import argparse
 import asyncio
 import csv
+import io
 import logging
 import os
 from collections.abc import Awaitable, Callable
@@ -57,21 +58,25 @@ def read_env(*names: str) -> tuple[str, ...]:
     return values
 
 
-def write_rows(target: Path, rows: list[list[str]]) -> None:
-    """Create `target` owner-only before any row is written; never overwrite."""
+def write_private(target: Path, data: bytes) -> None:
+    """Create `target` owner-only, then write; never overwrite or leave a part."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    created = False
     try:
-        with target.open("x", newline="", encoding="utf-8") as handle:
-            created = True
-            os.chmod(target, 0o600)
-            csv.writer(handle, lineterminator="\r\n").writerows(rows)
+        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         raise FileExistsError(f"Refusing to overwrite existing file: {target}")
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
     except BaseException:
-        if created:
-            target.unlink(missing_ok=True)
+        target.unlink(missing_ok=True)
         raise
+
+
+def write_rows(target: Path, rows: list[list[str]]) -> None:
+    buffer = io.StringIO()
+    csv.writer(buffer, lineterminator="\r\n").writerows(rows)
+    write_private(target, buffer.getvalue().encode())
 
 
 def check_cost(target: Path, card_type: str) -> None:

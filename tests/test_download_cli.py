@@ -17,6 +17,7 @@ from unittest.mock import patch
 from scripts import download_cibc_transactions as cibc
 from scripts import download_cli
 from scripts import download_rogers_transactions as rogers
+from scripts import download_simplii_transactions as simplii
 from scripts import download_td_transactions as td
 from scripts import download_triangle_transactions as triangle
 from scripts.cibc_browseros_bridge import CibcError
@@ -34,6 +35,7 @@ ROGERS_HEAD = (
 )
 USAGE = "[-h] --output-dir OUTPUT_DIR --database {finance,parents_finance} "
 DATES = "--since YYYY-MM-DD [--until YYYY-MM-DD]"
+SIMPLII = (Path(__file__).parent / "fixtures" / "simplii_visa.csv").read_text()
 
 
 @dataclass
@@ -46,13 +48,14 @@ class Bank:
     card_type: str
     bank_error: Exception
     usage: str
+    one_file: bool = False
 
     @property
     def name(self) -> str:
         return f"{self.module.SPEC.bank}-{self.account}".replace(" ", "-")
 
     def scrape_result(self, exports: list[Path]):
-        return exports
+        return exports[0] if self.one_file else exports
 
 
 BANKS = [
@@ -98,6 +101,20 @@ BANKS = [
             USAGE + "--account {visa,debit} " + DATES,
         )
         for account, day in [("visa", "10/02/2026"), ("debit", "2026-10-02")]
+    ),
+    *(
+        Bank(
+            simplii,
+            account,
+            SIMPLII,
+            "Date, Description, Amount\n10/02/2026, SHOP ONE, 12.34\n",
+            f"simplii-{account}-{SINCE}-{TODAY}.csv",
+            f"simplii_{account}",
+            RuntimeError("Simplii requires an interactive security challenge"),
+            USAGE + "--account {visa,debit} " + DATES,
+            one_file=True,
+        )
+        for account in ("visa", "debit")
     ),
 ]
 
@@ -257,16 +274,11 @@ class TestDownloadCli(unittest.TestCase):
                 self.assertEqual(code, 130)
                 self.assertIn("Interrupted.", output)
 
-    def test_write_rows_removes_a_partly_written_target(self):
-        # V5 for the shared writer
+    def test_shared_writer_removes_a_partly_written_target(self):
+        # V5 for the shared writer: a write that fails after the file exists.
         target = self.tmp / "target.csv"
-
-        def rows():
-            yield ["2026-10-01", "SHOP ONE"]
-            raise RuntimeError("stopped mid-write")
-
-        with self.assertRaisesRegex(RuntimeError, "mid-write"):
-            download_cli.write_rows(target, rows())
+        with self.assertRaises(TypeError):
+            download_cli.write_private(target, "not bytes")
         self.assertFalse(target.exists())
 
 
