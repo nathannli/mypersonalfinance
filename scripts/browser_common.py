@@ -65,6 +65,17 @@ def move_download(
     return destination
 
 
+def discard(exports: list[Path]) -> None:
+    """Delete the raw exports and the private folder the bridge put them in."""
+    for export in exports:
+        export.unlink(missing_ok=True)
+    for folder in {export.parent for export in exports}:
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+
+
 def validate_download(path: Path, card_type: str = "amex") -> None:
     columns = get_card_class(card_type)(str(path)).get_df().columns
     if columns != STANDARDIZED_COLUMNS:

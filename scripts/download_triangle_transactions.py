@@ -14,8 +14,7 @@ from dotenv import load_dotenv
 
 from sources.csv.canadian_tire import CanadianTireStatement
 
-from scripts.browser_common import loader_command, validate_download
-from scripts.download_rogers_transactions import discard
+from scripts.browser_common import discard, loader_command, validate_download
 
 load_dotenv()
 logger = logging.getLogger("download_triangle_transactions")
