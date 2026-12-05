@@ -96,6 +96,7 @@ def run(
     since: date,
     until: date | None = None,
     account: str | None = None,
+    show_browser_error: bool = False,
 ) -> Path:
     until = until or date.today()
     if until < since:
@@ -122,9 +123,12 @@ def run(
         exports = asyncio.run(spec.scrape(since, until, *secrets, **by_account))
     except spec.bank_error:
         raise
-    except Exception:
+    except Exception as exc:
+        # The raw text can carry page content, so it prints only on request.
+        detail = f" ({type(exc).__name__}: {exc})" if show_browser_error else ""
         raise RuntimeError(
             f"{spec.bank} browser download failed; {spec.failure_hint} and rerun"
+            + detail
         ) from None
     try:
         rows = spec.combine(exports, since, until, target, **by_account)
@@ -164,6 +168,11 @@ def parser(spec: DownloadSpec) -> argparse.ArgumentParser:
         metavar="YYYY-MM-DD",
         help="Newest transaction date to keep (default: today)",
     )
+    parser.add_argument(
+        "--show-browser-error",
+        action="store_true",
+        help="Print the raw browser error on failure (may include page text)",
+    )
     return parser
 
 
@@ -182,6 +191,7 @@ def main(spec: DownloadSpec, argv: list[str] | None = None) -> int:
             args.since,
             args.until,
             getattr(args, "account", None),
+            args.show_browser_error,
         )
     except KeyboardInterrupt:
         spec.logger.warning("Interrupted.")

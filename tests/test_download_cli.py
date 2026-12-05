@@ -37,7 +37,7 @@ ROGERS_HEAD = (
     "Merchant Category Description\n"
 )
 USAGE = "[-h] --output-dir OUTPUT_DIR --database {finance,parents_finance} "
-DATES = "--since YYYY-MM-DD [--until YYYY-MM-DD]"
+DATES = "--since YYYY-MM-DD [--until YYYY-MM-DD] [--show-browser-error]"
 SIMPLII = (Path(__file__).parent / "fixtures" / "simplii_visa.csv").read_text()
 
 
@@ -212,6 +212,11 @@ class TestDownloadCli(unittest.TestCase):
                     output,
                 )
                 self.assertNotIn("token-123", output)
+
+                argv = self.argv(bank, self.tmp / "out") + ["--show-browser-error"]
+                code, output = self.main(bank, argv)
+                self.assertEqual(code, 1)
+                self.assertIn("(RuntimeError: raw page text token-123)", output)
 
                 self.patch_bank(bank, error=bank.bank_error)
                 code, output = self.main(bank, self.argv(bank, self.tmp / "out"))
