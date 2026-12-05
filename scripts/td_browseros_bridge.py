@@ -646,6 +646,19 @@ async def export_debit(
     return [await export_current(session, page, dialog, workdir, "debit-1")]
 
 
+# TD answers the period that just opened ("Since last statement") with no file
+# until it has posted activity. Chrome records that as an interrupted download
+# and BrowserOS reports it as a cancellation, so the period is skipped rather
+# than failing the whole export.
+NO_DATA_DOWNLOAD = ("download failed", "Download was canceled")
+
+
+def period_has_no_data(exc: RuntimeError) -> bool:
+    """Whether a period's download failed because TD served no file for it."""
+    message = str(exc)
+    return all(text in message for text in NO_DATA_DOWNLOAD)
+
+
 def period_options(current: str) -> list[tuple[str, str]]:
     """(label, ref) for each statement period offered in the open list."""
     return [
@@ -696,6 +709,7 @@ async def export_visa(
     if not wanted:
         raise TdError(f"TD lists no statement period from {since} to {until}")
     files: list[Path] = []
+    skipped: list[str] = []
     for index, (label, _, _) in enumerate(wanted, start=1):
         if index > 1:
             listing = await open_period_list(
@@ -709,8 +723,28 @@ async def export_visa(
             f"the {label} period to be selected",
         )
         current = await choose_csv(session, page, current)
-        files.append(
-            await export_current(session, page, current, workdir, f"visa-{index}")
+        try:
+            files.append(
+                await export_current(session, page, current, workdir, f"visa-{index}")
+            )
+        except TdError:
+            raise
+        except RuntimeError as exc:
+            if not period_has_no_data(exc):
+                raise
+            skipped.append(label)
+            logger.warning(
+                "TD has no data for the %s statement period; skipping it", label
+            )
+    if not files:
+        raise TdError(
+            f"TD returned no data for any statement period from {since} to {until}"
+        )
+    if skipped:
+        logger.warning(
+            "TD skipped %d statement period(s) with no data: %s",
+            len(skipped),
+            "; ".join(skipped),
         )
     return files
 
