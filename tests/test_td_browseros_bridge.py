@@ -2,6 +2,7 @@ import asyncio
 import os
 import tempfile
 import unittest
+from contextlib import ExitStack
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
@@ -219,6 +220,107 @@ class TestTDBrowserOSBridge(unittest.TestCase):
         self.assertEqual(bridge.text_me_button(chooser, rows, "2222"), "e6")
         self.assertIsNone(bridge.text_me_button(chooser, rows, "3333"))
         self.assertIsNone(bridge.text_me_button(chooser, rows[:1], "1111"))
+
+    # The periods TD offered on 2026-12-05; the last one had just opened.
+    VISA_LABELS = [
+        "Aug 05, 2026 - Sep 04, 2026",
+        "Sep 05, 2026 - Oct 06, 2026",
+        "Oct 07, 2026 - Nov 04, 2026",
+        "Nov 05, 2026 - Dec 04, 2026",
+        "Dec 05, 2026 to today",
+    ]
+
+    def visa_export(self, workdir, fail):
+        """Run export_visa with every browser interaction scripted by `fail`."""
+
+        async def click(session, page, ref):
+            return None
+
+        async def resolved(session, page, predicate, description, **kwargs):
+            return ""
+
+        async def snapshot(session, page):
+            return ""
+
+        async def opener(*args, **kwargs):
+            return ""
+
+        def options(current):
+            return [
+                (label, f"e{index}") for index, label in enumerate(self.VISA_LABELS)
+            ]
+
+        async def choose(session, page, current):
+            return current
+
+        async def export(session, page, current, workdir, label):
+            return fail(label, workdir)
+
+        with ExitStack() as stack:
+            for name, replacement in (
+                ("click", click),
+                ("wait_for", resolved),
+                ("snapshot", snapshot),
+                ("open_account", opener),
+                ("open_download_dialog", opener),
+                ("open_period_list", opener),
+                ("period_options", options),
+                ("choose_csv", choose),
+                ("export_current", export),
+            ):
+                stack.enter_context(patch.object(bridge, name, replacement))
+            return asyncio.run(
+                bridge.export_visa(
+                    None, 12, "", date(2026, 9, 1), date(2026, 12, 5), workdir
+                )
+            )
+
+    def test_visa_skips_the_period_td_has_no_data_for(self):
+        def fail(label, workdir):
+            if label == "visa-5":
+                raise RuntimeError(
+                    "BrowserOS MCP download failed: download failed: "
+                    "Download was canceled"
+                )
+            path = workdir / f"{label}.csv"
+            path.write_text("2026-09-10,Shop,10.00\n")
+            return path
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            self.assertLogs(bridge.logger, level="WARNING") as logs,
+        ):
+            files = self.visa_export(Path(directory), fail)
+            self.assertEqual(
+                [path.name for path in files],
+                [f"visa-{index}.csv" for index in range(1, 5)],
+            )
+        self.assertIn("Dec 05, 2026 to today", "\n".join(logs.output))
+
+    def test_visa_fails_when_no_period_has_data(self):
+        def fail(label, workdir):
+            raise RuntimeError(
+                "BrowserOS MCP download failed: download failed: Download was canceled"
+            )
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            self.assertRaises(bridge.TdError),
+            self.assertLogs(bridge.logger, level="WARNING"),
+        ):
+            self.visa_export(Path(directory), fail)
+
+    def test_visa_page_change_still_aborts_the_export(self):
+        def fail(label, workdir):
+            raise bridge.TdError(
+                "TD page changed: the dialog download button is unavailable"
+            )
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            self.assertRaises(bridge.TdError),
+        ):
+            self.visa_export(Path(directory), fail)
 
 
 if __name__ == "__main__":
