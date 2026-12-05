@@ -44,7 +44,7 @@ class DownloadSpec:
     scrape: Callable[..., Awaitable[list[Path]]]
     combine: Callable[..., int]
     target_name: Callable[..., str]
-    bank_error: type[Exception]
+    bank_error: type[Exception] | tuple[type[Exception], ...]
     failure_hint: str
     extra_checks: Callable[[date, date], None] | None = None
     warnings: tuple[str, ...] = ()

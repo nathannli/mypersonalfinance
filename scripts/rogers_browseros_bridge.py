@@ -42,13 +42,18 @@ from scripts.browseros_common import (
     find_control,
     has_heading,
     page_url,
-    require_named,
     snapshot,
     task_tab,
 )
 from scripts.browser_common import move_download, wait_for_sms_code
 
+
+class RogersError(RuntimeError):
+    """Actionable, secret-free failure safe for the CLI to display."""
+
+
 logger = logging.getLogger("rogers_browseros_bridge")
+require_named = partial(common.require_named, error_type=RogersError)
 
 LOGIN_URL = "https://selfserve.rogersbank.com/sign-in?locale=en"
 TRANSACTIONS_URL = "https://selfserve.rogersbank.com/transactions"
@@ -111,7 +116,7 @@ def require_rogers_url(current: str) -> str:
     if hostname is None or not (
         hostname == ROGERS_HOST or hostname.endswith(f".{ROGERS_HOST}")
     ):
-        raise RuntimeError("Refusing to fill credentials outside rogersbank.com")
+        raise RogersError("Refusing to fill credentials outside rogersbank.com")
     return url
 
 
@@ -141,11 +146,11 @@ async def fill_login(
     require_rogers_url(current)
     form = sign_on_form(current)
     if form is None:
-        raise RuntimeError("Rogers page changed: the sign-on form is unavailable")
+        raise RogersError("Rogers page changed: the sign-on form is unavailable")
     user_ref, password_ref = form
     button = find_control(current, (SIGN_IN_BUTTON,), ("button",))
     if button is None:
-        raise RuntimeError("Rogers page changed: the sign-in button is unavailable")
+        raise RogersError("Rogers page changed: the sign-in button is unavailable")
     await act(
         session,
         page,
@@ -163,7 +168,7 @@ async def fill_login(
     current = await snapshot(session, page)
     button = find_control(current, (SIGN_IN_BUTTON,), ("button",))
     if button is None:
-        raise RuntimeError("Rogers page changed: the sign-in button is unavailable")
+        raise RogersError("Rogers page changed: the sign-in button is unavailable")
     await click(session, page, button[1])
 
 
@@ -194,7 +199,7 @@ async def complete_verification(
     current = await snapshot(session, page)
     send = find_control(current, (SEND_CODE_BUTTON,), ("button",))
     if send is None:
-        raise RuntimeError("Rogers page changed: the Send code button is unavailable")
+        raise RogersError("Rogers page changed: the Send code button is unavailable")
     requested_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await click(session, page, send[1])
     code_page = await wait_for(
@@ -220,12 +225,12 @@ async def complete_verification(
         ) from exc
     field = find_control(code_page, (CODE_FIELD,), ("textbox",))
     if field is None:
-        raise RuntimeError("Rogers page changed: the code field is unavailable")
+        raise RogersError("Rogers page changed: the code field is unavailable")
     await act(session, page, "fill", fields=[{"ref": field[1], "value": code}])
     current = await snapshot(session, page)
     submit = find_control(current, (CONTINUE_BUTTON,), ("button",))
     if submit is None:
-        raise RuntimeError("Rogers page changed: the Continue button is unavailable")
+        raise RogersError("Rogers page changed: the Continue button is unavailable")
     await click(session, page, submit[1])
 
 
@@ -268,7 +273,7 @@ async def authenticate(
                 and time.monotonic() - credentials_sent_at
                 > LOGIN_REJECTED_AFTER_SECONDS
             ):
-                raise RuntimeError("Rogers rejected the login credentials")
+                raise RogersError("Rogers rejected the login credentials")
         await asyncio.sleep(poll_seconds)
     raise InteractiveChallengeError(
         "Rogers did not complete sign-in before the timeout"
@@ -276,14 +281,17 @@ async def authenticate(
 
 
 wait_for = partial(
-    common.wait_for, bank="Rogers", check=require_no_interactive_challenge
+    common.wait_for,
+    bank="Rogers",
+    error=RogersError,
+    check=require_no_interactive_challenge,
 )
 
 
 def require_history_window(since: date, today: date | None = None) -> None:
     today = today or date.today()
     if (today - since).days > MAX_HISTORY_DAYS:
-        raise RuntimeError(
+        raise RogersError(
             "Rogers offers about 13 statement months; --since is older than that"
         )
 
@@ -368,7 +376,7 @@ async def open_download_dialog(
         return current
     ref = download_transactions_ref(current)
     if ref is None:
-        raise RuntimeError("Rogers page changed: Download transactions is unavailable")
+        raise RogersError("Rogers page changed: Download transactions is unavailable")
     await click(session, page, ref)
     return await wait_for(
         session,
@@ -400,7 +408,7 @@ async def export_period(
         )
     )
     if downloaded.suffix.lower() != ".csv":
-        raise RuntimeError(f"Rogers exported a non-CSV artifact: {downloaded.name}")
+        raise RogersError(f"Rogers exported a non-CSV artifact: {downloaded.name}")
     safe = re.sub(r"[^A-Za-z0-9]+", "-", label).strip("-").lower()
     return move_download(downloaded, workdir, f"{safe}.csv")
 
@@ -425,7 +433,7 @@ async def export_activity(
     labels = period_labels(dialog)
     wanted = periods_overlapping(labels, since, until)
     if not wanted:
-        raise RuntimeError(f"Rogers lists no statement period from {since} to {until}")
+        raise RogersError(f"Rogers lists no statement period from {since} to {until}")
     files: list[Path] = []
     for label in wanted:
         combobox = require_named(

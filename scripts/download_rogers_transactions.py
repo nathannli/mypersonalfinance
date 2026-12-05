@@ -10,6 +10,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from scripts import download_cli
+from scripts.browseros_common import InteractiveChallengeError
+from scripts.rogers_browseros_bridge import RogersError
 
 load_dotenv()
 
@@ -83,7 +85,7 @@ SPEC = download_cli.DownloadSpec(
     ),
     # The bridge raises RuntimeError with the actionable messages the README
     # troubleshooting lists; anything else is masked.
-    bank_error=RuntimeError,
+    bank_error=(RogersError, InteractiveChallengeError),
     failure_hint="check the Rogers Bank page in BrowserOS",
 )
 run = partial(download_cli.run, SPEC)

@@ -11,6 +11,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from scripts import download_cli
+from scripts.browseros_common import InteractiveChallengeError
+from scripts.simplii_browseros_bridge import SimpliiError
 from scripts.browser_common import move_download
 
 load_dotenv()
@@ -75,7 +77,7 @@ SPEC = download_cli.DownloadSpec(
     ),
     # The bridge raises RuntimeError with the actionable messages the README
     # troubleshooting lists; anything else is masked.
-    bank_error=RuntimeError,
+    bank_error=(SimpliiError, InteractiveChallengeError),
     failure_hint="check the Simplii page in BrowserOS",
 )
 
