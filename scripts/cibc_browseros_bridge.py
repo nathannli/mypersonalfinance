@@ -77,17 +77,25 @@ def check_page(current: str) -> None:
         )
 
 
-def read_verification_code(deadline: float, *, fd: int | None = None) -> str:
+def read_verification_code(
+    deadline: float,
+    *,
+    fd: int | None = None,
+    bank: str = "CIBC",
+    pattern: str = "[0-9]{6}",
+    hint: str = "exactly six ASCII digits",
+    error: type[RuntimeError] = CibcError,
+) -> str:
     """Read hidden SSH terminal input; select bounds even blocked input."""
     try:
         fd = sys.stdin.fileno() if fd is None else fd
     except (OSError, ValueError):
-        raise CibcError(
-            "CIBC MFA requires an interactive SSH terminal; no echo fallback"
+        raise error(
+            f"{bank} MFA requires an interactive SSH terminal; no echo fallback"
         ) from None
     if not os.isatty(fd):
-        raise CibcError(
-            "CIBC MFA requires an interactive SSH terminal; no echo fallback"
+        raise error(
+            f"{bank} MFA requires an interactive SSH terminal; no echo fallback"
         )
     previous = termios.tcgetattr(fd)
     hidden = termios.tcgetattr(fd)
@@ -98,28 +106,28 @@ def read_verification_code(deadline: float, *, fd: int | None = None) -> str:
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise CibcError("Timed out waiting for CIBC verification code; rerun")
-            print("CIBC verification code: ", end="", file=sys.stderr, flush=True)
+                raise error(f"Timed out waiting for {bank} verification code; rerun")
+            print(f"{bank} verification code: ", end="", file=sys.stderr, flush=True)
             while b"\n" not in pending:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
-                    raise CibcError(
-                        "Timed out waiting for CIBC verification code; rerun"
+                    raise error(
+                        f"Timed out waiting for {bank} verification code; rerun"
                     )
                 chunk = os.read(fd, 1024)
                 if not chunk:
-                    raise CibcError("CIBC verification input ended; rerun")
+                    raise error(f"{bank} verification input ended; rerun")
                 pending += chunk
             line, pending = pending.split(b"\n", 1)
             print(file=sys.stderr)
             code = line.decode("ascii", errors="replace").strip()
-            if re.fullmatch(r"[0-9]{6}", code):
+            if re.fullmatch(pattern, code):
                 if time.monotonic() >= deadline:
-                    raise CibcError(
-                        "Timed out waiting for CIBC verification code; rerun"
+                    raise error(
+                        f"Timed out waiting for {bank} verification code; rerun"
                     )
                 return code
-            print("Enter exactly six ASCII digits.", file=sys.stderr)
+            print(f"Enter {hint}.", file=sys.stderr)
     except BaseException:
         termios.tcflush(fd, termios.TCIFLUSH)
         raise

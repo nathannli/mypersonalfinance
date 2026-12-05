@@ -27,6 +27,8 @@ ROGERS_PASSWORD=your_rogers_bank_password
 ROGERS_VERIFICATION_PHONE_SUFFIX=0000
 CIBC_USER=your_cibc_card_number
 CIBC_PASSWORD=your_cibc_password
+TRIANGLE_USER=your_triangle_username
+TRIANGLE_PASSWORD=your_triangle_password
 # Optional: Discord alert bot endpoint. The TD downloader posts here to tell you
 # to approve the sign-in push in the TD app.
 DISCORD_ALERT_URL=http://host_name_or_ip:port/alert
