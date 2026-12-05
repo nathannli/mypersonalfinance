@@ -64,6 +64,8 @@ class CanadianTireStatement(FileBasedCardStatement):
         df5 = df4.with_columns(pl.col("cost").str.to_decimal(scale=2))
 
         # add cc_category as None
-        df6 = df5.with_columns(pl.lit(None).alias("cc_category"))
+        df6 = df5.with_columns(pl.lit(None).alias("cc_category")).select(
+            "date", "merchant", "cost", "cc_category"
+        )
 
         self.df = df6

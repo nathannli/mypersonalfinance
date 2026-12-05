@@ -481,7 +481,8 @@ Troubleshooting:
 
 Configure `CIBC_USER` (card number), `CIBC_PASSWORD`, and `BROWSEROS_MCP_URL`
 locally in `.env`. Keep BrowserOS neo running. `BROWSEROS_DOWNLOAD_DIR` must
-match its download directory. Run from an interactive SSH terminal:
+match its download directory. Run from an interactive terminal, or from an
+agent as described in [Code prompts in agent runs](#code-prompts-in-agent-runs):
 
 ```sh
 uv run --frozen python -m scripts.download_cibc_transactions \
@@ -498,12 +499,13 @@ cards stop the run rather than guessing.
 CIBC automatically sends a push containing a six-digit verification code when
 required. One secret-free reminder is attempted through `DISCORD_ALERT_URL`.
 Missing or failed delivery is a warning, not a reason to block terminal entry.
-Enter the code at `CIBC verification code:` in the SSH terminal. Input stays
+Enter the code at the `CIBC verification code:` prompt. Input stays
 hidden. The total deadline is 180 seconds, including notification delivery;
 invalid formats may be corrected within that deadline. A missing terminal,
 timeout, EOF, rejected/expired code, or interruption stops the run. Rerun manually;
 there is no automatic resend, SMS/voice fallback, or login retry. Never pass a
-code in arguments, environment variables, files, Discord, or chat.
+code in arguments, environment variables, Discord, or chat; an agent run hands
+it to the prompt once, from a private secret file.
 
 The downloader exports one date range as headerless CSV, keeps only rows whose
 transaction dates fall within the inclusive range, validates with `cibc_mc`,
@@ -522,6 +524,57 @@ Credentials and codes are filled only on exact HTTPS host `secure.cibc.com`;
 exports use `www.cibconline.cibc.com`. Unknown security challenges or changed
 controls stop the run. The first production load needs a separate approved
 simulation and CIBC-specific overlap/parity check.
+
+## Triangle (Canadian Tire) Mastercard transaction download
+
+Configure `TRIANGLE_USER`, `TRIANGLE_PASSWORD`, and `BROWSEROS_MCP_URL` locally in
+`.env`. Keep BrowserOS neo running. `BROWSEROS_DOWNLOAD_DIR` must match its
+download directory. Run from an interactive terminal, or from an agent as
+described in [Code prompts in agent runs](#code-prompts-in-agent-runs):
+
+```sh
+uv run --frozen python -m scripts.download_triangle_transactions \
+  --output-dir ~/Downloads/triangle \
+  --database parents_finance \
+  --since 2026-10-01
+```
+
+`--until` defaults to today. The site exports one statement period at a time
+(the open "Current" period plus about three past statements), so the downloader
+fetches every period whose posting window can hold a transaction in range and
+keeps rows whose transaction date falls in the inclusive range, once per `REF`.
+A start older than the listed statements logs a warning: those rows are not
+available. Pending (unposted) transactions may be missing until they post.
+
+When the site asks to confirm a new sign-in, it emails a code to the contact on
+file. Enter it at `Triangle verification code:`; input stays hidden and the
+deadline is 180 seconds. A rejected or expired code stops the run without a
+resend. A browser the site already trusts skips the code.
+
+Output is `triangle-<since>-<until>.csv` outside the repository, in the statement
+layout the `canadian_tire` parser reads, with overwrite refused. `PAYMENT` rows
+stay in the file and the parser drops them. Credentials and codes are filled only
+on exact HTTPS host `www.ctfs.com`. The run signs out and closes only its own tab.
+It never opens PostgreSQL or runs the loader.
+
+### Code prompts in agent runs
+
+The CIBC and Triangle prompts read from a terminal, so an agent gives the
+downloader a pseudo-terminal with `script` and feeds the code in through a pipe
+that waits for it:
+
+```sh
+W=<private scratch dir>; rm -f "$W/ptr"
+( for _ in $(seq 240); do [ -s "$W/ptr" ] && { cat "$(cat "$W/ptr")"; echo; sleep 5; break; }; sleep 1; done ) |
+  script -q /dev/null uv run --frozen python -m scripts.download_triangle_transactions \
+    --since 2026-10-01 --output-dir ~/Downloads/triangle --database parents_finance > "$W/log" 2>&1
+```
+
+When the log shows the `verification code:` prompt, the person types the code
+into a private secret field the agent host provides (never chat), and the agent
+writes that secret file's path into `$W/ptr`. The prompt disables echo, so the
+code stays out of the log. Delete `$W/ptr` when the run exits. One code per run:
+a rejected or expired code ends it, and the next attempt is a fresh run.
 
 ## LLM transaction categorization
 
