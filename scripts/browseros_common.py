@@ -296,7 +296,23 @@ async def click(session: BrowserOSSession, page: int, ref: str) -> None:
 
 
 class InteractiveChallengeError(RuntimeError):
-    """Simplii asked for something only a human can complete."""
+    """A bank asked for something only a human can complete."""
+
+
+def require_no_interactive_challenge(
+    current: str,
+    *,
+    bank: str,
+    markers: tuple[str, ...],
+    error: type[RuntimeError] = InteractiveChallengeError,
+    allow: tuple[str, ...] = (),
+) -> None:
+    """Raise when a marker shows, unless an `allow` text marks the page as safe."""
+    normalized = current.lower()
+    if any(text in normalized for text in allow):
+        return
+    if any(marker in normalized for marker in markers):
+        raise error(f"{bank} requires an interactive security challenge")
 
 
 def page_url(current: str) -> str:

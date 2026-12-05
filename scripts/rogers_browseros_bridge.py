@@ -117,12 +117,11 @@ def require_rogers_url(current: str) -> str:
     return url
 
 
-def require_no_interactive_challenge(current: str) -> None:
-    normalized = current.lower()
-    if any(marker in normalized for marker in CHALLENGE_MARKERS):
-        raise InteractiveChallengeError(
-            "Rogers requires an interactive security challenge"
-        )
+require_no_interactive_challenge = partial(
+    common.require_no_interactive_challenge,
+    bank="Rogers",
+    markers=CHALLENGE_MARKERS,
+)
 
 
 def has_heading(current: str, name: str) -> bool:

@@ -152,10 +152,11 @@ def require_td_url(current: str) -> str:
     return url
 
 
-def require_no_interactive_challenge(current: str) -> None:
-    normalized = current.lower()
-    if any(marker in normalized for marker in CHALLENGE_MARKERS):
-        raise InteractiveChallengeError("TD requires an interactive security challenge")
+require_no_interactive_challenge = partial(
+    common.require_no_interactive_challenge,
+    bank="TD",
+    markers=CHALLENGE_MARKERS,
+)
 
 
 def user_control(current: str) -> tuple[str, str] | None:

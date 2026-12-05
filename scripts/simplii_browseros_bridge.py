@@ -241,12 +241,11 @@ def is_authenticated_page(current: str) -> bool:
     return AUTHENTICATED_MARKER.lower() in current.lower()
 
 
-def require_no_interactive_challenge(current: str) -> None:
-    normalized = current.lower()
-    if any(marker in normalized for marker in CHALLENGE_MARKERS):
-        raise InteractiveChallengeError(
-            "Simplii requires an interactive security challenge"
-        )
+require_no_interactive_challenge = partial(
+    common.require_no_interactive_challenge,
+    bank="Simplii",
+    markers=CHALLENGE_MARKERS,
+)
 
 
 wait_for = partial(common.wait_for, bank="Simplii")

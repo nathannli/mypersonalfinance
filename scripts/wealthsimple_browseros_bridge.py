@@ -9,10 +9,12 @@ import re
 import struct
 import time
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from scripts import browseros_common as common
 from scripts.browseros_common import (
     BrowserOSSession,
     BrowserOSSessionFactory,
@@ -146,12 +148,12 @@ def is_logged_in_elsewhere(current: str) -> bool:
     return path.startswith("/app/") and not path.startswith("/app/login")
 
 
-def require_no_interactive_challenge(current: str) -> None:
-    normalized = current.lower()
-    if any(marker in normalized for marker in CHALLENGE_MARKERS):
-        raise InteractiveChallengeError(
-            "Wealthsimple requires an interactive security challenge"
-        )
+require_no_interactive_challenge = partial(
+    common.require_no_interactive_challenge,
+    bank="Wealthsimple",
+    markers=CHALLENGE_MARKERS,
+    error=InteractiveChallengeError,
+)
 
 
 async def fill(session: BrowserOSSession, page: int, fields: list[tuple[str, str]]):
