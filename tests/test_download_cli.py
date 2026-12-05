@@ -16,6 +16,8 @@ from unittest.mock import patch
 
 from scripts import download_cibc_transactions as cibc
 from scripts import download_cli
+from scripts import download_rogers_transactions as rogers
+from scripts import download_td_transactions as td
 from scripts import download_triangle_transactions as triangle
 from scripts.cibc_browseros_bridge import CibcError
 from scripts.triangle_browseros_bridge import TriangleError
@@ -26,6 +28,12 @@ TRIANGLE_HEAD = (
     "MY ACCOUNT TRANSACTIONS\n"
     "REF,TRANSACTION DATE,POSTED DATE,TYPE,DESCRIPTION,Category,AMOUNT\n"
 )
+ROGERS_HEAD = (
+    "Date,Reference Number,Activity Type,Amount,Merchant Name,"
+    "Merchant Category Description\n"
+)
+USAGE = "[-h] --output-dir OUTPUT_DIR --database {finance,parents_finance} "
+DATES = "--since YYYY-MM-DD [--until YYYY-MM-DD]"
 
 
 @dataclass
@@ -41,7 +49,7 @@ class Bank:
 
     @property
     def name(self) -> str:
-        return f"{self.module.SPEC.bank} {self.account or ''}".strip()
+        return f"{self.module.SPEC.bank}-{self.account}".replace(" ", "-")
 
     def scrape_result(self, exports: list[Path]):
         return exports
@@ -56,8 +64,7 @@ BANKS = [
         f"cibc-mc-{SINCE}-{UNTIL}.csv",
         "cibc_mc",
         CibcError("CIBC rejected the verification code; rerun"),
-        "[-h] --output-dir OUTPUT_DIR --database {finance,parents_finance} "
-        "--since YYYY-MM-DD [--until YYYY-MM-DD]",
+        USAGE + DATES,
     ),
     Bank(
         triangle,
@@ -67,8 +74,30 @@ BANKS = [
         f"triangle-{SINCE}-{UNTIL}.csv",
         "canadian_tire",
         TriangleError("Triangle rejected the verification code; rerun"),
-        "[-h] --output-dir OUTPUT_DIR --database {finance,parents_finance} "
-        "--since YYYY-MM-DD [--until YYYY-MM-DD]",
+        USAGE + DATES,
+    ),
+    Bank(
+        rogers,
+        None,
+        ROGERS_HEAD + "2026-10-02,0001,TRANS,$10.00,SHOP ONE,Retail\n",
+        ROGERS_HEAD + "10/02/2026,0001,TRANS,$10.00,SHOP ONE,Retail\n",
+        f"rogers-{SINCE}-{TODAY}.csv",
+        "rogers",
+        RuntimeError("Rogers Bank requires an interactive security challenge"),
+        USAGE + DATES,
+    ),
+    *(
+        Bank(
+            td,
+            account,
+            f"{day},SHOP ONE,10.00,,100.00\n",
+            "2026-13-45,SHOP ONE,10.00,,100.00\n",
+            f"td-{account}-{SINCE}-{TODAY}.csv",
+            f"td_{account}",
+            RuntimeError("TD rejected the login credentials"),
+            USAGE + "--account {visa,debit} " + DATES,
+        )
+        for account, day in [("visa", "10/02/2026"), ("debit", "2026-10-02")]
     ),
 ]
 
