@@ -14,8 +14,9 @@ def page(url: str, body: str) -> str:
 
 
 class ScriptedTDBrowserOS:
-    def __init__(self, pages, *, tabs_reply=None, download_reply=None):
+    def __init__(self, pages, *, tabs_reply=None, download_reply=None, rows=None):
         self.pages = list(pages)
+        self.rows = rows
         self.tabs_reply = (
             tabs_reply
             if tabs_reply is not None
@@ -40,6 +41,8 @@ class ScriptedTDBrowserOS:
             return self.pages.pop(0) if len(self.pages) > 1 else self.pages[0]
         if tool_name == "download":
             return self.download_reply
+        if tool_name == "evaluate_in_page":
+            return self.rows
         return {"changed": False, "kind": arguments.get("kind")}
 
 
@@ -118,20 +121,26 @@ class TestTDBrowserOSBridge(unittest.TestCase):
 
     def chooser(self, *suffixes):
         # The chooser may leave the sign-on form in the snapshot behind it.
+        # TD keeps the masked number out of the tree; rows() gives the page text.
         rows = "".join(
-            f'\n- text "+1 (•••) ••• - {suffix}"'
+            f'\n- generic "Row{suffix}" [ref=g{suffix}]'
             f'\n- button "Call me" [ref=c{suffix}]'
             f'\n- button "Text me" [ref=e{suffix}]'
             for suffix in suffixes
         )
         return page(self.LOGIN, self.FORM + rows)
 
+    @staticmethod
+    def rows(*suffixes):
+        return [f"+1 (•••) ••• - {s}Row{s} Call me Text me" for s in suffixes]
+
     def test_td_verification_texts_only_the_approved_number(self):
         code_page = page(self.LOGIN, '- textbox "Security code" [ref=e7]')
         signed_in = page("https://easyweb.td.com/accounts", '- link "Logout" [ref=e9]')
         chooser = self.chooser("1111", "3333", "2222")
         browser = ScriptedTDBrowserOS(
-            [page(self.LOGIN, self.FORM), chooser, code_page, code_page, signed_in]
+            [page(self.LOGIN, self.FORM), chooser, code_page, code_page, signed_in],
+            rows=self.rows("1111", "3333", "2222"),
         )
         notices = []
         with (
@@ -154,7 +163,8 @@ class TestTDBrowserOSBridge(unittest.TestCase):
         # Number not offered, then variable unset.
         for suffix in ("3333", ""):
             browser = ScriptedTDBrowserOS(
-                [page(self.LOGIN, self.FORM), self.chooser("1111", "2222")]
+                [page(self.LOGIN, self.FORM), self.chooser("1111", "2222")],
+                rows=self.rows("1111", "2222"),
             )
             with (
                 patch.dict(os.environ, {"TD_VERIFICATION_PHONE_SUFFIX": suffix}),
@@ -182,6 +192,23 @@ class TestTDBrowserOSBridge(unittest.TestCase):
                 )
             )
         self.assertEqual([name for name, _ in browser.calls], ["tabs"])
+
+    def test_text_me_button_picks_row_by_page_text(self):
+        chooser = (
+            '- generic "Work" [ref=e1]\n'
+            '  - button "Call me" [ref=e2]\n'
+            '  - button "Text me" [ref=e3]\n'
+            '- generic "Home" [ref=e4]\n'
+            '  - button "Call me" [ref=e5]\n'
+            '  - button "Text me" [ref=e6]'
+        )
+        rows = [
+            "+1 (•••) ••• - 1111Work Call me Text me",
+            "+1 (•••) ••• - 2222Home Call me Text me",
+        ]
+        self.assertEqual(bridge.text_me_button(chooser, rows, "2222"), "e6")
+        self.assertIsNone(bridge.text_me_button(chooser, rows, "3333"))
+        self.assertIsNone(bridge.text_me_button(chooser, rows[:1], "1111"))
 
 
 if __name__ == "__main__":

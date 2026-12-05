@@ -236,16 +236,30 @@ async def fill_login(
     await act(session, page, "press", key="Enter")
 
 
-def text_me_button(current: str, suffix: str) -> str | None:
-    """Ref of the "Text me" button in the approved phone number's row."""
-    in_row = False
-    for line in current.splitlines():
-        words = line.split("[ref=")[0]
-        if "•" in words or re.search(r"(?<!\d)\d{4}(?!\d)", words):
-            in_row = bool(re.search(rf"(?<!\d){suffix}(?!\d)", words))
-        found = find_control(line, (TEXT_ME,), ("button",))
-        if in_row and found is not None:
-            return found[1]
+# The masked number is not in TD's accessibility tree, so each row's text is read in-page.
+TEXT_ME_ROWS = (
+    "() => [...document.querySelectorAll('button')]"
+    ".filter(button => button.textContent.trim() === 'Text me')"
+    ".map(button => { let row = button;"
+    " while (row.parentElement"
+    " && row.parentElement.querySelectorAll('button').length <= 2)"
+    " row = row.parentElement;"
+    " return row.textContent.replace(/\\s+/g, ' ').trim(); })"
+)
+
+
+def text_me_button(current: str, rows: list[str], suffix: str) -> str | None:
+    """Ref of the "Text me" button in the approved phone number's row.
+
+    rows holds each "Text me" button's row text in page order, which matches
+    the snapshot's "Text me" buttons one for one.
+    """
+    refs = [ref for _, name, ref in controls(current, ("button",)) if name == TEXT_ME]
+    if len(refs) != len(rows):
+        return None
+    for ref, row in zip(refs, rows):
+        if re.search(rf"(?<!\d){suffix}(?!\d)", row):
+            return ref
     return None
 
 
@@ -258,7 +272,8 @@ async def complete_verification(
         raise InteractiveChallengeError(
             f"{PHONE_SUFFIX_VARIABLE} must be configured locally as four digits"
         )
-    ref = text_me_button(current, suffix)
+    rows = await session.call("evaluate_in_page", {"page": page, "func": TEXT_ME_ROWS})
+    ref = text_me_button(current, rows if isinstance(rows, list) else [], suffix)
     if ref is None:
         raise InteractiveChallengeError(
             f"TD did not offer a text to the number ending {suffix}"
