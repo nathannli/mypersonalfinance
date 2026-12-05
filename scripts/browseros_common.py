@@ -432,6 +432,20 @@ def require_named(current: str, name: str, roles: tuple[str, ...], error: str) -
     return ref
 
 
+def required(
+    current: str,
+    name: str,
+    roles: tuple[str, ...] = ("button",),
+    *,
+    bank: str,
+    error: type[RuntimeError],
+) -> str:
+    ref = control_named(current, name, roles)
+    if ref is None:
+        raise error(f"{bank} page changed: {name} unavailable")
+    return ref
+
+
 def refs_for_role(current: str, role: str) -> list[str]:
     return re.findall(rf"- {re.escape(role)}\b[^\n]*\[ref=(e\d+)\]", current)
 

@@ -78,11 +78,7 @@ def check_page(current: str) -> str:
     return path
 
 
-def required(current: str, name: str, roles=("button",)) -> str:
-    ref = control_named(current, name, roles)
-    if ref is None:
-        raise TriangleError(f"Triangle page changed: {name} unavailable")
-    return ref
+required = partial(common.required, bank="Triangle", error=TriangleError)
 
 
 def code_box(current: str) -> str | None:

@@ -79,11 +79,7 @@ def check_page(current: str) -> None:
         )
 
 
-def required(current: str, name: str, roles=("button",)) -> str:
-    ref = control_named(current, name, roles)
-    if ref is None:
-        raise CibcError(f"CIBC page changed: {name} unavailable")
-    return ref
+required = partial(common.required, bank="CIBC", error=CibcError)
 
 
 wait_for = partial(common.wait_for, bank="CIBC", error=CibcError, check=check_page)
