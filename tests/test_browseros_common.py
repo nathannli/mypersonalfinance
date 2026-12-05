@@ -1,6 +1,8 @@
+import ast
 import asyncio
 import os
 import pty
+import re
 import tempfile
 import termios
 import time
@@ -10,6 +12,48 @@ from unittest.mock import MagicMock, patch
 
 from scripts import amex_browseros_bridge as amex
 from scripts import browseros_common as common
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+BANK_MODULE = re.compile(r"^scripts\.(\w+_browseros_bridge|download_\w+)$")
+# The Amex bridge keeps two Amex-only names from its own downloader (C6).
+ALLOWED = {
+    ("amex_browseros_bridge", "scripts.download_amex_transactions"): {
+        "ACTION_TIMEOUT_SECONDS",
+        "wait_for_amex_sms_code",
+    }
+}
+
+
+def bank_imports(path: Path) -> list[str]:
+    found = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            found += [a.name for a in node.names if BANK_MODULE.match(a.name)]
+            continue
+        if not isinstance(node, ast.ImportFrom) or not node.module:
+            continue
+        if node.module == "scripts":
+            found += [
+                f"scripts.{a.name}"
+                for a in node.names
+                if BANK_MODULE.match(f"scripts.{a.name}")
+            ]
+            continue
+        module, names = node.module, {alias.name for alias in node.names}
+        if BANK_MODULE.match(module) and not names <= ALLOWED.get(
+            (path.stem, module), set()
+        ):
+            found.append(f"{module}: {sorted(names)}")
+    return found
+
+
+class TestNoCrossBankImports(unittest.TestCase):
+    def test_bridges_and_common_import_no_other_bank(self):
+        paths = sorted(SCRIPTS.glob("*_browseros_bridge.py"))
+        self.assertTrue(paths)
+        for path in [*paths, SCRIPTS / "browseros_common.py"]:
+            with self.subTest(module=path.stem):
+                self.assertEqual(bank_imports(path), [])
 
 
 class TestBrowserOSCommon(unittest.TestCase):
