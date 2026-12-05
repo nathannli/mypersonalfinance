@@ -11,7 +11,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from scripts.browser_common import loader_command, validate_download
+from scripts.browser_common import discard, loader_command, validate_download
 
 load_dotenv()
 
@@ -94,17 +94,6 @@ def combine_exports(
     except FileExistsError:
         raise FileExistsError(f"Refusing to overwrite existing file: {target}")
     return len(kept)
-
-
-def discard(exports: list[Path]) -> None:
-    """Delete the raw exports and the private folder the bridge put them in."""
-    for export in exports:
-        export.unlink(missing_ok=True)
-    for folder in {export.parent for export in exports}:
-        try:
-            folder.rmdir()
-        except OSError:
-            pass
 
 
 async def run_scrape(

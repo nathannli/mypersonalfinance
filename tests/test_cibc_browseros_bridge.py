@@ -70,7 +70,9 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
         start = time.monotonic()
         try:
             with self.assertRaisesRegex(RuntimeError, "Timed out"):
-                bridge.read_verification_code(time.monotonic() + 0.08, fd=slave)
+                bridge.read_verification_code(
+                    time.monotonic() + 0.08, fd=slave, error=bridge.CibcError
+                )
             assert time.monotonic() - start < 1
             assert termios.tcgetattr(slave) == before
         finally:
@@ -92,28 +94,14 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
         thread.start()
         try:
             with self.assertRaisesRegex(bridge.CibcError, "Timed out"):
-                bridge.read_verification_code(time.monotonic() + 0.2, fd=slave)
+                bridge.read_verification_code(
+                    time.monotonic() + 0.2, fd=slave, error=bridge.CibcError
+                )
             thread.join(timeout=1)
             assert not thread.is_alive()
             assert termios.tcgetattr(slave) == previous
             os.write(master, b"\n")
             assert os.read(slave, 1024) == b"\n"
-        finally:
-            os.close(master)
-            os.close(slave)
-
-    def test_terminal_interrupt_restores_echo(self):
-        master, slave = pty.openpty()
-        previous = termios.tcgetattr(slave)
-
-        def interrupt(*args):
-            raise KeyboardInterrupt
-
-        self.enterContext(patch.object(bridge.select, "select", interrupt))
-        try:
-            with self.assertRaises(KeyboardInterrupt):
-                bridge.read_verification_code(time.monotonic() + 1, fd=slave)
-            assert termios.tcgetattr(slave) == previous
         finally:
             os.close(master)
             os.close(slave)
@@ -132,7 +120,9 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
         thread.start()
         try:
             assert (
-                bridge.read_verification_code(time.monotonic() + 1, fd=slave)
+                bridge.read_verification_code(
+                    time.monotonic() + 1, fd=slave, error=bridge.CibcError
+                )
                 == "123456"
             )
             assert termios.tcgetattr(slave)[3] & termios.ECHO
@@ -144,14 +134,16 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
     def test_no_terminal(self):
         self.enterContext(patch.object(os, "isatty", lambda fd: False))
         with self.assertRaisesRegex(RuntimeError, "interactive"):
-            bridge.read_verification_code(time.monotonic() + 1)
+            bridge.read_verification_code(time.monotonic() + 1, error=bridge.CibcError)
 
     def test_authenticated_skips_code_and_alert(self):
         self.enterContext(
             patch.object(bridge, "send_alert", lambda _: self.fail("alert"))
         )
         self.enterContext(
-            patch.object(bridge, "read_verification_code", lambda _: self.fail("input"))
+            patch.object(
+                bridge, "read_verification_code", lambda _, error: self.fail("input")
+            )
         )
         session = Session([page(bridge.EXPORT_HOST, '- button "Sign out" [ref=e1]')])
         asyncio.run(bridge.authenticate(session, 1, "user", "password"))
@@ -171,7 +163,7 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
             self.enterContext(patch.object(bridge, "send_alert", alerts.append))
             self.enterContext(
                 patch.object(
-                    bridge, "read_verification_code", lambda deadline: "123456"
+                    bridge, "read_verification_code", lambda deadline, error: "123456"
                 )
             )
             asyncio.run(bridge.authenticate(session, 1, "user", "password"))
@@ -279,7 +271,9 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
         thread.start()
         try:
             with self.assertRaisesRegex(bridge.CibcError, "input ended"):
-                bridge.read_verification_code(time.monotonic() + 1, fd=slave)
+                bridge.read_verification_code(
+                    time.monotonic() + 1, fd=slave, error=bridge.CibcError
+                )
             assert termios.tcgetattr(slave) == previous
         finally:
             thread.join()

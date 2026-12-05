@@ -11,19 +11,21 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
-from scripts.amex_browseros_bridge import (
+from scripts.browseros_common import (
     FastMCPBrowserOSSession,
+    act,
     browseros_mcp_url,
     click,
+    control_named,
     download_path,
+    find_control,
     page_from_response,
+    page_url,
+    read_verification_code,
+    send_alert,
     snapshot,
 )
 from scripts.browser_common import move_download
-from scripts.cibc_browseros_bridge import read_verification_code
-from scripts.rogers_browseros_bridge import control_named
-from scripts.simplii_browseros_bridge import act, find_control, page_url
-from scripts.td_browseros_bridge import send_alert
 
 
 class TriangleError(RuntimeError):

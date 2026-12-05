@@ -23,16 +23,24 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from scripts.amex_browseros_bridge import (
+from scripts.browseros_common import (
     BrowserOSSession,
     BrowserOSSessionFactory,
     FastMCPBrowserOSSession,
+    InteractiveChallengeError,
+    NO_ACTIVE_PAGE_ERROR,
+    act,
     browseros_mcp_url,
     click,
+    displayed_value,
     download_path,
+    find_control,
+    has_heading,
+    options_of,
     page_from_response,
-    response_text,
+    page_url,
     snapshot,
+    state_of,
 )
 from scripts.browser_common import wait_for_sms_code
 
@@ -51,17 +59,6 @@ SMS_MARKERS = ("simplii",)
 # Only a genuine challenge stops the run by name; an unread screen times out
 # with its own actionable message instead of being guessed at.
 CHALLENGE_MARKERS = ("captcha",)
-NO_ACTIVE_PAGE_ERROR = "BrowserOS did not return the active page URL"
-
-CONTROL_PATTERN = re.compile(r'^\s*- ([A-Za-z]+) "([^"]*)"[^\n]*\[ref=(e\d+)\]')
-OPTION_PATTERN = re.compile(r'^\s*- option "([^"]*)"')
-INTERACTIVE_PATTERN = re.compile(
-    r'^\s*- (combobox|textbox|radio|button|checkbox|link|menuitem) "'
-)
-
-
-class InteractiveChallengeError(RuntimeError):
-    """Simplii asked for something only a human can complete."""
 
 
 # ---------------------------------------------------------------------------
@@ -123,15 +120,6 @@ VERIFICATION_BUTTONS = ("Continue", "Next")
 # ---------------------------------------------------------------------------
 
 
-def page_url(current: str) -> str:
-    match = re.match(
-        r"^\[UNTRUSTED_PAGE_CONTENT\b[^\]]*\borigin=(https://[^\s\]]+)", current
-    )
-    if match is None:
-        raise RuntimeError(NO_ACTIVE_PAGE_ERROR)
-    return match.group(1)
-
-
 def require_simplii_url(current: str) -> str:
     url = page_url(current)
     hostname = urlparse(url).hostname
@@ -142,32 +130,6 @@ def require_simplii_url(current: str) -> str:
     return url
 
 
-def controls(
-    current: str, roles: tuple[str, ...] | None = None
-) -> list[tuple[str, str, str]]:
-    """Every named, referenced control in a snapshot as (role, name, ref)."""
-    found = []
-    for line in current.splitlines():
-        match = CONTROL_PATTERN.match(line)
-        if match and (roles is None or match.group(1) in roles):
-            found.append((match.group(1), match.group(2), match.group(3)))
-    return found
-
-
-def has_heading(current: str, name: str) -> bool:
-    """Whether a snapshot carries this heading (headings need not be refs)."""
-    return re.search(rf'^\s*- heading "{re.escape(name)}"', current, re.M) is not None
-
-
-def find_control(
-    current: str, names: tuple[str, ...], roles: tuple[str, ...]
-) -> tuple[str, str] | None:
-    for _, name, ref in controls(current, roles):
-        if any(candidate.lower() in name.lower() for candidate in names):
-            return name, ref
-    return None
-
-
 def require_control(
     current: str, names: tuple[str, ...], roles: tuple[str, ...], error: str
 ) -> str:
@@ -175,39 +137,6 @@ def require_control(
     if found is None:
         raise RuntimeError(error)
     return found[1]
-
-
-def displayed_value(current: str, ref: str) -> str | None:
-    match = re.search(rf'\[ref={re.escape(ref)}\]:\s*"([^"]*)"', current)
-    return match.group(1) if match else None
-
-
-def state_of(
-    current: str, names: tuple[str, ...], roles: tuple[str, ...]
-) -> str | None:
-    """The value a control reports now, looked up afresh so refs may shift."""
-    found = find_control(current, names, roles)
-    return None if found is None else displayed_value(current, found[1])
-
-
-def options_of(current: str, combobox_ref: str) -> list[str]:
-    """Option labels belonging to one combobox, read from its own block."""
-    lines = current.splitlines()
-    start = None
-    for index, line in enumerate(lines):
-        if line.strip().startswith("- combobox") and f"[ref={combobox_ref}]" in line:
-            start = index + 1
-            break
-    if start is None:
-        return []
-    labels = []
-    for line in lines[start:]:
-        if match := OPTION_PATTERN.match(line):
-            labels.append(match.group(1))
-            continue
-        if INTERACTIVE_PATTERN.match(line):
-            break
-    return labels
 
 
 def account_digits(label: str) -> str:
@@ -316,16 +245,6 @@ def require_no_interactive_challenge(current: str) -> None:
         raise InteractiveChallengeError(
             "Simplii requires an interactive security challenge"
         )
-
-
-async def act(
-    session: BrowserOSSession, page: int, kind: str, **arguments: object
-) -> str:
-    return response_text(
-        await session.call(
-            "act", {"page": page, "kind": kind, "diff": "none", **arguments}
-        )
-    )
 
 
 async def wait_for(
