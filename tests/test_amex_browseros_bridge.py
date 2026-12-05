@@ -416,7 +416,7 @@ class TestAmexBrowserOSBridge(unittest.TestCase):
 - textbox \"User ID\" [ref=e10]
 - textbox \"Password\" [ref=e11]
 - button \"Log In\" [ref=e12]"""
-        challenge_snapshot = "[UNTRUSTED_PAGE_CONTENT origin=https://www.americanexpress.com/verify/] CAPTCHA"
+        challenge_snapshot = "[UNTRUSTED_PAGE_CONTENT origin=https://www.americanexpress.com/verify/] verify your identity"
         browser = FakeBrowserOS([login_snapshot, None, None, challenge_snapshot])
 
         with self.assertRaisesRegex(RuntimeError, "interactive security challenge"):

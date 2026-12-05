@@ -194,7 +194,12 @@ require_no_interactive_challenge = partial(
     bank="Amex",
     markers=("captcha", "security verification", "verify your identity"),
     error=RuntimeError,
-    allow=("security verification: trust device",),
+    allow=(
+        "security verification: trust device",
+        "security verification: one-time verification code",
+        "captcha",
+        "recaptcha",
+    ),
 )
 
 
@@ -211,9 +216,16 @@ async def complete_sms_mfa(session: BrowserOSSession, page: int, delivery: str) 
     await click(session, page, first_ref_for_role(delivery, "radio"))
     requested_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await click(session, page, ref_for(delivery, "button", "Continue"))
-    code_page = await wait_for_snapshot(
-        session, page, "Please enter the verification code", ACTION_TIMEOUT_SECONDS
-    )
+    deadline = time.monotonic() + ACTION_TIMEOUT_SECONDS
+    code_page = None
+    while time.monotonic() < deadline:
+        current = await snapshot(session, page)
+        if "textbox" in current.lower():
+            code_page = current
+            break
+        await asyncio.sleep(0.5)
+    if code_page is None:
+        raise RuntimeError("Timed out waiting for Amex verification code entry")
     code = await asyncio.to_thread(wait_for_amex_sms_code, requested_at)
     await session.call(
         "act",
@@ -228,6 +240,22 @@ async def complete_sms_mfa(session: BrowserOSSession, page: int, delivery: str) 
     await click(session, page, ref_for(code_page, "button", "Continue"))
 
 
+async def _snapshot_with_takeover_retry(session, page):
+    """Snapshot, waiting while the user is interacting with the page."""
+    while True:
+        try:
+            return await snapshot(session, page)
+        except RuntimeError as exc:
+            if "took over" in str(exc).lower():
+                print(
+                    "AMEX_USER_TAKEOVER: finish solving CAPTCHA and click Log In; waiting...",
+                    flush=True,
+                )
+                await asyncio.sleep(2)
+                continue
+            raise
+
+
 async def authenticate(
     session: BrowserOSSession,
     page: int,
@@ -240,16 +268,28 @@ async def authenticate(
             session, page, 'textbox "User ID"', ACTION_TIMEOUT_SECONDS
         )
     await fill_login(session, page, login_snapshot, user, password)
+    captcha_announced = False
     deadline = time.monotonic() + MFA_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
-        current = await snapshot(session, page)
+        current = await _snapshot_with_takeover_retry(session, page)
         if await complete_trust_device(session, page, current):
             continue
+        if "captcha" in current.lower() or "recaptcha" in current.lower():
+            if not captcha_announced:
+                print(
+                    "AMEX_CAPTCHA_REQUIRED: solve the reCAPTCHA in BrowserOS and click Log In",
+                    flush=True,
+                )
+                captcha_announced = True
         require_no_interactive_challenge(current)
         require_amex_url(current)
         if is_authenticated_page(current):
             return
-        if "Select how you'd like to receive your code" in current:
+        if (
+            "Select how you'd like to receive your code" in current
+            or "security verification: one-time verification code" in current.lower()
+            or "one-time verification code" in current.lower()
+        ):
             await complete_sms_mfa(session, page, current)
             break
         await asyncio.sleep(0.5)
@@ -258,7 +298,7 @@ async def authenticate(
 
     deadline = time.monotonic() + MFA_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
-        authenticated = await snapshot(session, page)
+        authenticated = await _snapshot_with_takeover_retry(session, page)
         if await complete_trust_device(session, page, authenticated):
             continue
         require_no_interactive_challenge(authenticated)
