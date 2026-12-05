@@ -33,11 +33,17 @@ class WealthsimpleDebitStatement(FileBasedCardStatement):
                     [
                         "Chequing",
                         "Visa Infinite",
-                        "Direct deposit",
                         "Electronic funds transfer",
                     ]
                 )
                 | pl.col("type").str.starts_with("Chequing • ")
+                | (
+                    (pl.col("type") == "Direct deposit")
+                    & (
+                        pl.col("description").str.strip_chars().str.to_lowercase()
+                        != "mdm insurance"
+                    ).fill_null(True)
+                )
             )
         )
 
