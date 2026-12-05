@@ -4,8 +4,6 @@
 import asyncio
 import logging
 import re
-import shutil
-import tempfile
 import time
 from datetime import date, datetime, timedelta
 from functools import partial
@@ -16,16 +14,15 @@ from scripts import browseros_common as common
 from scripts.browseros_common import (
     FastMCPBrowserOSSession,
     act,
-    browseros_mcp_url,
     click,
     control_named,
     download_path,
     find_control,
-    page_from_response,
     page_url,
     read_verification_code,
     send_alert,
     snapshot,
+    task_tab,
 )
 from scripts.browser_common import move_download
 
@@ -300,29 +297,15 @@ async def run_download(
 ) -> list[Path]:
     if until < since:
         raise ValueError("Invalid Triangle range")
-    workdir = Path(tempfile.mkdtemp(prefix="triangle-export-"))
-    try:
-        async with session_factory(browseros_mcp_url()) as session:
-            page = page_from_response(
-                await session.call("tabs", {"action": "new", "url": LOGIN_URL})
-            )
-            try:
-                await authenticate(session, page, user, password)
-                return await export_activity(session, page, since, until, workdir)
-            finally:
-                try:
-                    current = await snapshot(session, page)
-                    require_origin(current)
-                    button = find_control(current, ("LOGOUT",), ("button",))
-                    if button:
-                        await click(session, page, button[1])
-                except Exception:
-                    logger.warning("Triangle sign-out could not be confirmed")
-                finally:
-                    try:
-                        await session.call("tabs", {"action": "close", "page": page})
-                    except Exception:
-                        logger.warning("Triangle task tab could not be closed")
-    except BaseException:
-        shutil.rmtree(workdir, ignore_errors=True)
-        raise
+    async with task_tab(
+        session_factory,
+        LOGIN_URL,
+        bank="Triangle",
+        log=logger,
+        workdir_prefix="triangle-export-",
+        origin_check=require_origin,
+        sign_out_names=("LOGOUT",),
+        sign_out_roles=("button",),
+    ) as (session, page, workdir):
+        await authenticate(session, page, user, password)
+        return await export_activity(session, page, since, until, workdir)

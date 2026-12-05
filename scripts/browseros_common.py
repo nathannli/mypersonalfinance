@@ -10,14 +10,16 @@ import logging
 import os
 import re
 import select
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 import urllib.request
-from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlparse
@@ -38,6 +40,7 @@ INTERACTIVE_PATTERN = re.compile(
     r'^\s*- (combobox|textbox|radio|button|checkbox|link|menuitem) "'
 )
 ALERT_TIMEOUT_SECONDS = 10
+SIGN_OUT_SETTLE_SECONDS = 2
 
 
 class BrowserOSSession(Protocol):
@@ -456,6 +459,53 @@ def button_ref(current: str, name: str) -> str | None:
         current,
     )
     return match.group(1) if match else None
+
+
+@asynccontextmanager
+async def task_tab(
+    session_factory: BrowserOSSessionFactory,
+    url: str,
+    *,
+    bank: str,
+    log: logging.Logger,
+    workdir_prefix: str,
+    origin_check: Callable[[str], object],
+    sign_out_names: tuple[str, ...],
+    sign_out_roles: tuple[str, ...],
+) -> AsyncIterator[tuple[BrowserOSSession, int, Path]]:
+    """Yield (session, page, workdir) for one task-owned tab.
+
+    On exit it signs out, but only on the bank's verified origin, and closes
+    only the page it opened. The work folder is the caller's on success and
+    removed here on any failure.
+    """
+    workdir = Path(tempfile.mkdtemp(prefix=workdir_prefix))
+    try:
+        async with session_factory(browseros_mcp_url()) as session:
+            page = page_from_response(
+                await session.call("tabs", {"action": "new", "url": url})
+            )
+            try:
+                yield session, page, workdir
+            finally:
+                try:
+                    current = await snapshot(session, page)
+                    origin_check(current)
+                    button = find_control(current, sign_out_names, sign_out_roles)
+                    if button:
+                        await click(session, page, button[1])
+                        # Let the sign-out request leave before the tab closes.
+                        await asyncio.sleep(SIGN_OUT_SETTLE_SECONDS)
+                except Exception:
+                    log.warning("%s sign-out could not be confirmed", bank)
+                finally:
+                    try:
+                        await session.call("tabs", {"action": "close", "page": page})
+                    except Exception:
+                        log.warning("%s task tab could not be closed", bank)
+    except BaseException:
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise
 
 
 def send_alert(message: str) -> None:

@@ -20,8 +20,6 @@ import asyncio
 import logging
 import os
 import re
-import shutil
-import tempfile
 import time
 from datetime import date, datetime, timezone
 from functools import partial
@@ -36,7 +34,6 @@ from scripts.browseros_common import (
     InteractiveChallengeError,
     NO_ACTIVE_PAGE_ERROR,
     act,
-    browseros_mcp_url,
     click,
     control_named,
     controls,
@@ -44,10 +41,10 @@ from scripts.browseros_common import (
     download_path,
     find_control,
     has_heading,
-    page_from_response,
     page_url,
     require_named,
     snapshot,
+    task_tab,
 )
 from scripts.browser_common import move_download, wait_for_sms_code
 
@@ -451,18 +448,6 @@ async def export_activity(
     return files
 
 
-async def sign_out(session: BrowserOSSession, page: int) -> None:
-    """Best effort: leave no signed-in parents session behind."""
-    try:
-        current = await snapshot(session, page)
-        ref = control_named(current, SIGN_OUT_BUTTON, ("button",))
-        if ref is not None:
-            await click(session, page, ref)
-            await asyncio.sleep(2)
-    except RuntimeError:
-        pass
-
-
 async def run_download(
     since: date,
     until: date,
@@ -477,25 +462,19 @@ async def run_download(
     failure the folder is removed here.
     """
     require_history_window(since)
-    workdir = Path(tempfile.mkdtemp(prefix="rogers-export-"))
-    try:
-        async with session_factory(browseros_mcp_url()) as session:
-            page = page_from_response(
-                await session.call("tabs", {"action": "new", "url": LOGIN_URL})
-            )
-            try:
-                await authenticate(session, page, user, password)
-                files = await export_activity(
-                    session, page, since, min(until, date.today()), workdir
-                )
-                logger.info("Rogers exported activity (%s file(s))", len(files))
-                return files
-            finally:
-                await sign_out(session, page)
-                try:
-                    await session.call("tabs", {"action": "close", "page": page})
-                except RuntimeError:
-                    pass
-    except BaseException:
-        shutil.rmtree(workdir, ignore_errors=True)
-        raise
+    async with task_tab(
+        session_factory,
+        LOGIN_URL,
+        bank="Rogers",
+        log=logger,
+        workdir_prefix="rogers-export-",
+        origin_check=require_rogers_url,
+        sign_out_names=(SIGN_OUT_BUTTON,),
+        sign_out_roles=("button",),
+    ) as (session, page, workdir):
+        await authenticate(session, page, user, password)
+        files = await export_activity(
+            session, page, since, min(until, date.today()), workdir
+        )
+        logger.info("Rogers exported activity (%s file(s))", len(files))
+        return files
