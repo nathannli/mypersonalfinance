@@ -273,12 +273,11 @@ reads credentials or opens a browser, a run refuses an `--output-dir` inside the
 repository, an `--until` earlier than `--since`, and an output file that already
 exists. The statement is created readable by you only (`0600`) and is never
 overwritten. The raw browser exports are deleted after the merge, and a file the
-parser rejects is deleted too. When the browser run fails, CIBC and Triangle
-print their bridge's own `CibcError` or `TriangleError` message and nothing else
-raw. Rogers, TD and Simplii print any `RuntimeError` as is, because their bridges
-report actionable failures that way (see each Troubleshooting list); that can
-include BrowserOS transport text until those bridges get their own error classes.
-Every other error prints only `<bank> browser download failed; ... rerun`. Amex
+parser rejects is deleted too. When the browser run fails, each bank prints its
+bridge's own error message (`CibcError`, `TriangleError`, `RogersError`,
+`TdError`, `SimpliiError`) or a security-challenge message. Every other error
+prints only `<bank> browser download failed; ... rerun`; add
+`--show-browser-error` to append the raw error, which can include page text. Amex
 and Wealthsimple keep their own flow and do not get these checks. Never commit
 statement data.
 

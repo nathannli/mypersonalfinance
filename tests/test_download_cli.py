@@ -16,6 +16,9 @@ from unittest.mock import patch
 
 from scripts import download_cibc_transactions as cibc
 from scripts import download_cli
+from scripts.browseros_common import InteractiveChallengeError
+from scripts.simplii_browseros_bridge import SimpliiError
+from scripts.td_browseros_bridge import TdError
 from scripts import download_rogers_transactions as rogers
 from scripts import download_simplii_transactions as simplii
 from scripts import download_td_transactions as td
@@ -34,7 +37,7 @@ ROGERS_HEAD = (
     "Merchant Category Description\n"
 )
 USAGE = "[-h] --output-dir OUTPUT_DIR --database {finance,parents_finance} "
-DATES = "--since YYYY-MM-DD [--until YYYY-MM-DD]"
+DATES = "--since YYYY-MM-DD [--until YYYY-MM-DD] [--show-browser-error]"
 SIMPLII = (Path(__file__).parent / "fixtures" / "simplii_visa.csv").read_text()
 
 
@@ -86,7 +89,9 @@ BANKS = [
         ROGERS_HEAD + "10/02/2026,0001,TRANS,$10.00,SHOP ONE,Retail\n",
         f"rogers-{SINCE}-{TODAY}.csv",
         "rogers",
-        RuntimeError("Rogers Bank requires an interactive security challenge"),
+        InteractiveChallengeError(
+            "Rogers Bank requires an interactive security challenge"
+        ),
         USAGE + DATES,
     ),
     *(
@@ -97,7 +102,7 @@ BANKS = [
             "2026-13-45,SHOP ONE,10.00,,100.00\n",
             f"td-{account}-{SINCE}-{TODAY}.csv",
             f"td_{account}",
-            RuntimeError("TD rejected the login credentials"),
+            TdError("TD rejected the login credentials"),
             USAGE + "--account {visa,debit} " + DATES,
         )
         for account, day in [("visa", "10/02/2026"), ("debit", "2026-10-02")]
@@ -110,7 +115,7 @@ BANKS = [
             "Date, Description, Amount\n10/02/2026, SHOP ONE, 12.34\n",
             f"simplii-{account}-{SINCE}-{TODAY}.csv",
             f"simplii_{account}",
-            RuntimeError("Simplii requires an interactive security challenge"),
+            SimpliiError("Simplii exported a non-CSV artifact"),
             USAGE + "--account {visa,debit} " + DATES,
             one_file=True,
         )
@@ -198,7 +203,8 @@ class TestDownloadCli(unittest.TestCase):
         # V3
         for bank in BANKS:
             with self.subTest(bank=bank.name):
-                self.patch_bank(bank, error=OSError("raw page text token-123"))
+                # BrowserOS transport failures arrive as plain RuntimeError.
+                self.patch_bank(bank, error=RuntimeError("raw page text token-123"))
                 code, output = self.main(bank, self.argv(bank, self.tmp / "out"))
                 self.assertEqual(code, 1)
                 self.assertIn(
@@ -206,6 +212,11 @@ class TestDownloadCli(unittest.TestCase):
                     output,
                 )
                 self.assertNotIn("token-123", output)
+
+                argv = self.argv(bank, self.tmp / "out") + ["--show-browser-error"]
+                code, output = self.main(bank, argv)
+                self.assertEqual(code, 1)
+                self.assertIn("(RuntimeError: raw page text token-123)", output)
 
                 self.patch_bank(bank, error=bank.bank_error)
                 code, output = self.main(bank, self.argv(bank, self.tmp / "out"))

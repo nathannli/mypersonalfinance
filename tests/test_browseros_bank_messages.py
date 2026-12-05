@@ -13,9 +13,9 @@ from scripts import triangle_browseros_bridge as triangle
 from scripts import wealthsimple_browseros_bridge as wealthsimple
 
 TIMEOUTS = [
-    (simplii, RuntimeError, "Timed out waiting for Simplii the export form"),
-    (rogers, RuntimeError, "Timed out waiting for Rogers the export form"),
-    (td, RuntimeError, "Timed out waiting for TD the export form"),
+    (simplii, simplii.SimpliiError, "Timed out waiting for Simplii the export form"),
+    (rogers, rogers.RogersError, "Timed out waiting for Rogers the export form"),
+    (td, td.TdError, "Timed out waiting for TD the export form"),
     (cibc, cibc.CibcError, "Timed out waiting for CIBC the export form"),
     (
         triangle,

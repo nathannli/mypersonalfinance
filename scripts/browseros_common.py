@@ -428,10 +428,17 @@ def control_named(current: str, name: str, roles: tuple[str, ...]) -> str | None
     return None
 
 
-def require_named(current: str, name: str, roles: tuple[str, ...], error: str) -> str:
+def require_named(
+    current: str,
+    name: str,
+    roles: tuple[str, ...],
+    error: str,
+    *,
+    error_type: type[RuntimeError] = RuntimeError,
+) -> str:
     ref = control_named(current, name, roles)
     if ref is None:
-        raise RuntimeError(error)
+        raise error_type(error)
     return ref
 
 

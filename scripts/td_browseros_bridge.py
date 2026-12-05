@@ -42,14 +42,19 @@ from scripts.browseros_common import (
     download_path,
     find_control,
     page_url,
-    require_named,
     send_alert,
     snapshot,
     task_tab,
 )
 from scripts.browser_common import move_download, wait_for_sms_code
 
+
+class TdError(RuntimeError):
+    """Actionable, secret-free failure safe for the CLI to display."""
+
+
 logger = logging.getLogger("td_browseros_bridge")
+require_named = partial(common.require_named, error_type=TdError)
 
 LOGIN_URL = "https://authentication.td.com/uap-ui/?consumer=easyweb&locale=en_CA"
 TD_HOST = "td.com"
@@ -147,7 +152,7 @@ def require_td_url(current: str) -> str:
     if hostname is None or not (
         hostname == TD_HOST or hostname.endswith(f".{TD_HOST}")
     ):
-        raise RuntimeError("Refusing to fill credentials outside td.com")
+        raise TdError("Refusing to fill credentials outside td.com")
     return url
 
 
@@ -205,13 +210,13 @@ async def fill_login(
     require_td_url(current)
     form = sign_on_form(current)
     if form is None:
-        raise RuntimeError("TD page changed: the sign-on form is unavailable")
+        raise TdError("TD page changed: the sign-on form is unavailable")
     (role, user_ref), password_ref = form
     if role == "combobox":
         # TD offers a remembered card; it must be the card in TD_USER.
         shown = displayed_value(current, user_ref) or ""
         if last_four(shown) != last_four(user):
-            raise RuntimeError(
+            raise TdError(
                 "TD offers a different saved card than TD_USER; sign in by hand "
                 "once with the right card, then rerun"
             )
@@ -356,7 +361,7 @@ async def authenticate(
                 credentials_sent_at = time.monotonic()
                 continue
             if time.monotonic() - credentials_sent_at > LOGIN_REJECTED_AFTER_SECONDS:
-                raise RuntimeError("TD rejected the login credentials")
+                raise TdError("TD rejected the login credentials")
         elif credentials_sent_at is not None and not approval_notified:
             waiting_since = waiting_since or time.monotonic()
             if time.monotonic() - waiting_since > APPROVAL_NOTICE_AFTER_SECONDS:
@@ -366,7 +371,9 @@ async def authenticate(
     raise InteractiveChallengeError("TD did not complete sign-in before the timeout")
 
 
-wait_for = partial(common.wait_for, bank="TD", check=require_no_interactive_challenge)
+wait_for = partial(
+    common.wait_for, bank="TD", error=TdError, check=require_no_interactive_challenge
+)
 
 
 def dialog_block(current: str) -> str:
@@ -390,7 +397,7 @@ def table_dates(current: str) -> list[date]:
 def require_history_window(since: date, today: date | None = None) -> None:
     today = today or date.today()
     if today - since > timedelta(days=MAX_HISTORY_DAYS):
-        raise RuntimeError(
+        raise TdError(
             "TD keeps about 18 months of activity; --since is older than that"
         )
 
@@ -445,7 +452,7 @@ async def open_account(
     )
     refs = account_links(listed, account)
     if len(refs) > 1:
-        raise RuntimeError(f"TD lists {len(refs)} {account} accounts; cannot choose")
+        raise TdError(f"TD lists {len(refs)} {account} accounts; cannot choose")
     await click(session, page, refs[0])
     if account == "debit":
         return await wait_for(
@@ -538,7 +545,7 @@ async def apply_date_range(
     try:
         return await wait_for(session, page, applied, "the date range to apply")
     except RuntimeError as exc:
-        raise RuntimeError("TD did not keep the requested date range") from exc
+        raise TdError("TD did not keep the requested date range") from exc
 
 
 async def open_download_dialog(
@@ -588,7 +595,7 @@ async def choose_csv(session: BrowserOSSession, page: int, current: str) -> str:
         return current
     found = find_control(dialog_block(current), (FORMAT_FIELD,), ("combobox",))
     if found is None:
-        raise RuntimeError("TD page changed: the download format is unavailable")
+        raise TdError("TD page changed: the download format is unavailable")
     await click(session, page, found[1])
     opened = await wait_for(
         session,
@@ -619,7 +626,7 @@ async def export_current(
         )
     )
     if downloaded.suffix.lower() != ".csv":
-        raise RuntimeError(f"TD exported a non-CSV artifact: {downloaded.name}")
+        raise TdError(f"TD exported a non-CSV artifact: {downloaded.name}")
     # Every TD export is named accountactivity.csv, so move it before the next.
     return move_download(downloaded, workdir, f"{label}.csv")
 
@@ -687,7 +694,7 @@ async def export_visa(
         until,
     )
     if not wanted:
-        raise RuntimeError(f"TD lists no statement period from {since} to {until}")
+        raise TdError(f"TD lists no statement period from {since} to {until}")
     files: list[Path] = []
     for index, (label, _, _) in enumerate(wanted, start=1):
         if index > 1:

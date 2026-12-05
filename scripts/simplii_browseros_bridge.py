@@ -46,6 +46,11 @@ from scripts.browseros_common import (
 )
 from scripts.browser_common import wait_for_sms_code
 
+
+class SimpliiError(RuntimeError):
+    """Actionable, secret-free failure safe for the CLI to display."""
+
+
 logger = logging.getLogger("simplii_browseros_bridge")
 
 BASE_URL = "https://online.simplii.com/"
@@ -128,7 +133,7 @@ def require_simplii_url(current: str) -> str:
     if hostname is None or not (
         hostname == SIMPLII_HOST or hostname.endswith(f".{SIMPLII_HOST}")
     ):
-        raise RuntimeError("Refusing to fill credentials outside simplii.com")
+        raise SimpliiError("Refusing to fill credentials outside simplii.com")
     return url
 
 
@@ -137,7 +142,7 @@ def require_control(
 ) -> str:
     found = find_control(current, names, roles)
     if found is None:
-        raise RuntimeError(error)
+        raise SimpliiError(error)
     return found[1]
 
 
@@ -248,7 +253,7 @@ require_no_interactive_challenge = partial(
 )
 
 
-wait_for = partial(common.wait_for, bank="Simplii")
+wait_for = partial(common.wait_for, bank="Simplii", error=SimpliiError)
 
 
 async def fill_login(
@@ -438,7 +443,7 @@ async def authenticate(
             and not verification_seen
             and time.monotonic() - credentials_sent_at > LOGIN_REJECTED_AFTER_SECONDS
         ):
-            raise RuntimeError("Simplii rejected the login credentials")
+            raise SimpliiError("Simplii rejected the login credentials")
         await asyncio.sleep(poll_seconds)
     raise InteractiveChallengeError("Simplii did not complete sign-in unattended")
 
@@ -475,7 +480,7 @@ async def choose_account(
 ) -> str:
     ref, matches = account_choices(current, account, last_four)
     if len(matches) != 1:
-        raise RuntimeError(
+        raise SimpliiError(
             f"Simplii lists {len(matches)} {account} accounts to download; "
             "set SIMPLII_ACCOUNT to the account's last four digits"
         )
@@ -533,7 +538,7 @@ async def pick_date(
     day_label = f"{MONTH_NAMES[value.month - 1]} {value.day}"
     day_ref = day_button_ref(dialog, day_label)
     if day_ref is None:
-        raise RuntimeError(
+        raise SimpliiError(
             f"Simplii page changed: the calendar has no enabled {day_label} day"
         )
     await click(session, page, day_ref)
@@ -565,7 +570,7 @@ async def choose_range(session: BrowserOSSession, page: int, current: str) -> No
     wrapper = find_control(current, (RANGE_FIELD,), ("generic",))
     radio = find_control(current, (RANGE_FIELD,), ("radio",))
     if wrapper is None and radio is None:
-        raise RuntimeError(
+        raise SimpliiError(
             "Simplii page changed: the export date-range choice is unavailable"
         )
     await click(session, page, (wrapper or radio)[1])
@@ -615,7 +620,7 @@ async def fill_export_form(
             )
             actual = displayed_value(filled, ref) or ""
         if actual.strip() != wanted.strip():
-            raise RuntimeError(
+            raise SimpliiError(
                 "Simplii page changed: the export form did not keep the "
                 f"requested {names[0]} selection"
             )
@@ -639,7 +644,7 @@ async def trigger_export(session: BrowserOSSession, page: int, current: str) -> 
         )
     )
     if downloaded.suffix.lower() != ".csv":
-        raise RuntimeError(f"Simplii exported a non-CSV artifact: {downloaded.name}")
+        raise SimpliiError(f"Simplii exported a non-CSV artifact: {downloaded.name}")
     return downloaded
 
 
