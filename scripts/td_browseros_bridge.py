@@ -466,6 +466,19 @@ async def open_account(
     )
 
 
+# TD can leave its offers overlay mask up with no dialog behind it, blocking the
+# filter form. Remove it only when no dialog is on screen (TD keeps a 0x0 one).
+CLEAR_STRAY_OFFERS_MASK = (
+    "() => { const open = [...document.querySelectorAll("
+    '\'[role="dialog"], [aria-modal="true"]\')].some(dialog => {'
+    " const box = dialog.getBoundingClientRect();"
+    " return box.width > 0 && box.height > 0; });"
+    " if (open) return 0;"
+    " const masks = document.querySelectorAll('.offers-td-modal-mask');"
+    " masks.forEach(mask => mask.remove()); return masks.length; }"
+)
+
+
 async def apply_date_range(
     session: BrowserOSSession, page: int, current: str, since: date, until: date
 ) -> str:
@@ -490,6 +503,9 @@ async def apply_date_range(
     )
     to_ref = require_named(
         panel, TO_FIELD, ("textbox",), "TD page changed: no To date field"
+    )
+    await session.call(
+        "evaluate_in_page", {"page": page, "func": CLEAR_STRAY_OFFERS_MASK}
     )
     await act(
         session,

@@ -115,6 +115,16 @@ class TestTDBrowserOSBridge(unittest.TestCase):
             ]
             self.assertEqual(download_timeouts, [180])
             self.assertIn(("tabs", {"action": "close", "page": 12}), browser.calls)
+            # A stray offers mask is cleared before the date fill it would block.
+            steps = [
+                "clear"
+                if name == "evaluate_in_page"
+                and args["func"] == bridge.CLEAR_STRAY_OFFERS_MASK
+                else args.get("kind")
+                for name, args in browser.calls
+                if name in ("evaluate_in_page", "act")
+            ]
+            self.assertEqual(steps[steps.index("fill") - 1], "clear")
 
     LOGIN = "https://authentication.td.com/uap-ui/"
     FORM = '- textbox "Username or Access Card" [ref=e1]\n- textbox "Password" [ref=e2]'
