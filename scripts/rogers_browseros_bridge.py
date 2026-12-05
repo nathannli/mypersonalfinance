@@ -43,6 +43,7 @@ from scripts.browseros_common import (
     displayed_value,
     download_path,
     find_control,
+    has_heading,
     page_from_response,
     page_url,
     require_named,
@@ -122,10 +123,6 @@ require_no_interactive_challenge = partial(
     bank="Rogers",
     markers=CHALLENGE_MARKERS,
 )
-
-
-def has_heading(current: str, name: str) -> bool:
-    return re.search(rf'^\s*- heading "{re.escape(name)}"', current, re.M) is not None
 
 
 def sign_on_form(current: str) -> tuple[str, str] | None:

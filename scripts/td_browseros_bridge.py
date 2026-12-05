@@ -39,12 +39,14 @@ from scripts.browseros_common import (
     act,
     browseros_mcp_url,
     click,
+    control_named,
     controls,
     displayed_value,
     download_path,
     find_control,
     page_from_response,
     page_url,
+    require_named,
     send_alert,
     snapshot,
 )
@@ -353,21 +355,6 @@ async def authenticate(
 
 
 wait_for = partial(common.wait_for, bank="TD", check=require_no_interactive_challenge)
-
-
-def control_named(current: str, name: str, roles: tuple[str, ...]) -> str | None:
-    """Ref of the control whose whole name is `name`, ignoring case and padding."""
-    for _, found, ref in controls(current, roles):
-        if found.strip().lower() == name.lower():
-            return ref
-    return None
-
-
-def require_named(current: str, name: str, roles: tuple[str, ...], error: str) -> str:
-    ref = control_named(current, name, roles)
-    if ref is None:
-        raise RuntimeError(error)
-    return ref
 
 
 def dialog_block(current: str) -> str:

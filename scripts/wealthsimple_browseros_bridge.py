@@ -23,6 +23,7 @@ from scripts.browseros_common import (
     button_ref,
     click,
     page_from_response,
+    page_url,
     refs_for_role,
     response_text,
     snapshot,
@@ -105,15 +106,6 @@ def totp_code(secret: str, at: float | None = None) -> str:
     offset = digest[-1] & 0x0F
     value = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
     return f"{value % 1_000_000:06d}"
-
-
-def page_url(current: str) -> str:
-    match = re.match(
-        r"^\[UNTRUSTED_PAGE_CONTENT\b[^\]]*\borigin=(https://[^\s\]]+)", current
-    )
-    if match is None:
-        raise RuntimeError("BrowserOS did not return the active page URL")
-    return match.group(1)
 
 
 def require_wealthsimple_url(current: str) -> str:
