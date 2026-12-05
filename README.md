@@ -265,6 +265,23 @@ Troubleshooting:
   bridge in `scripts/wealthsimple_browseros_bridge.py` before retrying.
 
 
+## bank downloader safety
+
+The Simplii, TD, Rogers Bank, CIBC and Triangle downloaders share one command
+skeleton, `scripts/download_cli.py`, so each applies the same checks. Before it
+reads credentials or opens a browser, a run refuses an `--output-dir` inside the
+repository, an `--until` earlier than `--since`, and an output file that already
+exists. The statement is created readable by you only (`0600`) and is never
+overwritten. The raw browser exports are deleted after the merge, and a file the
+parser rejects is deleted too. When the browser run fails, CIBC and Triangle
+print their bridge's own `CibcError` or `TriangleError` message and nothing else
+raw. Rogers, TD and Simplii print any `RuntimeError` as is, because their bridges
+report actionable failures that way (see each Troubleshooting list); that can
+include BrowserOS transport text until those bridges get their own error classes.
+Every other error prints only `<bank> browser download failed; ... rerun`. Amex
+and Wealthsimple keep their own flow and do not get these checks. Never commit
+statement data.
+
 ## downloading Simplii transactions
 
 The Simplii downloader signs in to Simplii online banking through BrowserOS neo,
@@ -312,7 +329,7 @@ Security boundaries:
   the call, or choose the text message and type the code in that tab, and the
   download continues by itself. It never requests a code it cannot read, and it
   gives up when the sign-in timeout closes.
-- Keep `--output-dir` outside the repository, and never commit statement data.
+- Output checks are the shared ones in [bank downloader safety](#bank-downloader-safety).
 
 Troubleshooting:
 
@@ -375,9 +392,9 @@ parser serves `finance`.
 
 TD saves every export as `accountactivity.csv` in the browser's own download
 directory, so `BROWSEROS_DOWNLOAD_DIR` must point at that directory. The bridge
-moves each file into a private temporary folder at once, the downloader deletes
-that folder after merging, and the merged file refuses to overwrite an existing
-one. Keep `--output-dir` outside the repository, and never commit statement data.
+moves each file into a private temporary folder at once, and the downloader
+deletes that folder after merging. Output checks are the shared ones in
+[bank downloader safety](#bank-downloader-safety).
 
 Security boundaries:
 
@@ -447,9 +464,9 @@ PostgreSQL or runs the loader.
 
 Rogers saves every export as `transactions.csv` in the browser's own download
 directory, so `BROWSEROS_DOWNLOAD_DIR` must point at that directory. The bridge
-moves each file into a private temporary folder at once, the downloader deletes
-that folder after merging, and the merged file refuses to overwrite an existing
-one. Keep `--output-dir` outside the repository, and never commit statement data.
+moves each file into a private temporary folder at once, and the downloader
+deletes that folder after merging. Output checks are the shared ones in
+[bank downloader safety](#bank-downloader-safety).
 
 Security boundaries:
 
@@ -517,8 +534,8 @@ business days from CSV downloads. Success does not mean complete coverage
 through `--until`; the newest row does not establish an available-through date.
 Site-stated history back to 2011 does not prove this card has activity that old.
 
-Output is `cibc-mc-<since>-<until>.csv` outside the repository, with overwrite
-refused. Raw exports use a private temporary directory removed after validation.
+Output is `cibc-mc-<since>-<until>.csv`, with the checks in
+[bank downloader safety](#bank-downloader-safety). Raw exports use a private temporary directory removed after validation.
 Only the task-owned tab is closed, with best-effort sign-out on success/failure.
 Credentials and codes are filled only on exact HTTPS host `secure.cibc.com`;
 exports use `www.cibconline.cibc.com`. Unknown security challenges or changed
@@ -551,8 +568,8 @@ file. Enter it at `Triangle verification code:`; input stays hidden and the
 deadline is 180 seconds. A rejected or expired code stops the run without a
 resend. A browser the site already trusts skips the code.
 
-Output is `triangle-<since>-<until>.csv` outside the repository, in the statement
-layout the `canadian_tire` parser reads, with overwrite refused. `PAYMENT` rows
+Output is `triangle-<since>-<until>.csv`, in the statement layout the
+`canadian_tire` parser reads, with the checks in [bank downloader safety](#bank-downloader-safety). `PAYMENT` rows
 stay in the file and the parser drops them. Credentials and codes are filled only
 on exact HTTPS host `www.ctfs.com`. The run signs out and closes only its own tab.
 It never opens PostgreSQL or runs the loader.

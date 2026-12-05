@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """Download Rogers Bank credit card activity through BrowserOS neo."""
 
-import argparse
-import asyncio
 import csv
 import logging
-import os
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-from scripts.browser_common import discard, loader_command, validate_download
+from scripts import download_cli
 
 load_dotenv()
 
@@ -21,43 +19,8 @@ DATE_FORMAT = "%Y-%m-%d"
 logger = logging.getLogger("download_rogers_transactions")
 
 
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Download Rogers Bank account activity without loading it"
-    )
-    parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument(
-        "--database", choices=("finance", "parents_finance"), required=True
-    )
-    parser.add_argument(
-        "--since",
-        type=date.fromisoformat,
-        required=True,
-        metavar="YYYY-MM-DD",
-        help="Oldest transaction date to keep",
-    )
-    parser.add_argument(
-        "--until",
-        type=date.fromisoformat,
-        default=None,
-        metavar="YYYY-MM-DD",
-        help="Newest transaction date to keep (default: today)",
-    )
-    return parser.parse_args(argv)
-
-
-def credentials() -> tuple[str, str]:
-    values = tuple(
-        os.environ.get(name, "") for name in ("ROGERS_USER", "ROGERS_PASSWORD")
-    )
-    if not all(values):
-        raise RuntimeError("ROGERS_USER and ROGERS_PASSWORD must be configured locally")
-    return values
-
-
-def destination(output_dir: Path, since: date) -> Path:
-    name = f"rogers-{since.isoformat()}-{date.today().isoformat()}.csv"
-    return output_dir.expanduser().resolve() / name
+def credentials() -> tuple[str, ...]:
+    return download_cli.read_env("ROGERS_USER", "ROGERS_PASSWORD")
 
 
 def combine_exports(exports: list[Path], since: date, until: date, target: Path) -> int:
@@ -93,14 +56,7 @@ def combine_exports(exports: list[Path], since: date, until: date, target: Path)
                     kept.append(row)
     if header is None or not kept:
         raise RuntimeError(f"Rogers export has no transactions from {since} to {until}")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with target.open("x", newline="", encoding="utf-8") as handle:
-            writer = csv.writer(handle, lineterminator="\r\n")
-            writer.writerow(header)
-            writer.writerows(kept)
-    except FileExistsError:
-        raise FileExistsError(f"Refusing to overwrite existing file: {target}")
+    download_cli.write_rows(target, [header, *kept])
     return len(kept)
 
 
@@ -115,51 +71,23 @@ async def run_scrape(since: date, until: date, user: str, password: str) -> list
     return [Path(path) for path in await run_download(since, until, user, password)]
 
 
-def run(
-    output_dir: Path,
-    database: str,
-    since: date,
-    until: date | None = None,
-) -> Path:
-    until = until or date.today()
-    if until < since:
-        raise ValueError("--until must not be earlier than --since")
-    user, password = credentials()
-    target = destination(output_dir, since)
-    if target.exists():
-        raise FileExistsError(f"Refusing to overwrite existing file: {target}")
-    logger.info("Downloading Rogers Bank activity since %s...", since)
-    exports = asyncio.run(run_scrape(since, until, user, password))
-    try:
-        rows = combine_exports(exports, since, until, target)
-    finally:
-        discard(exports)
-    try:
-        validate_download(target, CARD_TYPE)
-    except Exception:
-        target.unlink(missing_ok=True)
-        raise
-    logger.info("Downloaded Rogers Bank activity: %s (%s rows)", target, rows)
-    logger.info("Load manually: %s", loader_command(target, database, CARD_TYPE))
-    return target
-
-
-def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s-%(name)s: %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
-    args = parse_args(argv)
-    try:
-        run(args.output_dir, args.database, args.since, args.until)
-    except KeyboardInterrupt:
-        logger.warning("Interrupted.")
-        return 130
-    except Exception as exc:
-        logger.error("ERROR: %s", exc)
-        return 1
-    return 0
+SPEC = download_cli.DownloadSpec(
+    bank="Rogers Bank",
+    card_type=CARD_TYPE,
+    logger=logger,
+    credentials=lambda: credentials(),
+    scrape=lambda *args: run_scrape(*args),
+    combine=combine_exports,
+    target_name=lambda since, until: (
+        f"rogers-{since.isoformat()}-{date.today().isoformat()}.csv"
+    ),
+    # The bridge raises RuntimeError with the actionable messages the README
+    # troubleshooting lists; anything else is masked.
+    bank_error=RuntimeError,
+    failure_hint="check the Rogers Bank page in BrowserOS",
+)
+run = partial(download_cli.run, SPEC)
+main = partial(download_cli.main, SPEC)
 
 
 if __name__ == "__main__":
