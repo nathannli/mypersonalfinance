@@ -57,6 +57,35 @@ class TestNoCrossBankImports(unittest.TestCase):
                 self.assertEqual(bank_imports(path), [])
 
 
+def function_bodies(path: Path) -> dict[str, str]:
+    """Top-level function name -> AST of its body, docstring dropped."""
+    bodies = {}
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        body = node.body
+        if ast.get_docstring(node) is not None:
+            body = body[1:]
+        bodies[node.name] = ast.dump(ast.Module(body=body, type_ignores=[]))
+    return bodies
+
+
+class TestNoCopiedHelpers(unittest.TestCase):
+    def test_no_bridge_function_repeats_a_common_body(self):
+        shared = {
+            body: name
+            for name, body in function_bodies(SCRIPTS / "browseros_common.py").items()
+        }
+        for path in sorted(SCRIPTS.glob("*_browseros_bridge.py")):
+            with self.subTest(module=path.stem):
+                copies = [
+                    f"{name} copies browseros_common.{shared[body]}"
+                    for name, body in function_bodies(path).items()
+                    if body in shared
+                ]
+                self.assertEqual(copies, [])
+
+
 class TestBrowserOSCommon(unittest.TestCase):
     @patch.object(common, "endpoint_listening", side_effect=[False, True])
     @patch.object(common.subprocess, "run")
