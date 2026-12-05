@@ -16,6 +16,7 @@ import sys
 import termios
 import time
 import urllib.request
+from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import Any, Protocol
@@ -374,6 +375,30 @@ async def act(
             "act", {"page": page, "kind": kind, "diff": "none", **arguments}
         )
     )
+
+
+async def wait_for(
+    session: BrowserOSSession,
+    page: int,
+    predicate: Callable[[str], bool],
+    description: str,
+    *,
+    bank: str,
+    error: type[RuntimeError] = RuntimeError,
+    check: Callable[[str], object] | None = None,
+    timeout: float = ACTION_TIMEOUT_SECONDS,
+    poll_seconds: float = 0.5,
+) -> str:
+    """Poll snapshots until `predicate` holds; `check` may raise on each one."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        current = await snapshot(session, page)
+        if check is not None:
+            check(current)
+        if predicate(current):
+            return current
+        await asyncio.sleep(poll_seconds)
+    raise error(f"Timed out waiting for {bank} {description}")
 
 
 def control_named(current: str, name: str, roles: tuple[str, ...]) -> str | None:

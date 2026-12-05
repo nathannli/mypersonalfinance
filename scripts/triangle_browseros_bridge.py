@@ -8,9 +8,11 @@ import shutil
 import tempfile
 import time
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
+from scripts import browseros_common as common
 from scripts.browseros_common import (
     FastMCPBrowserOSSession,
     act,
@@ -91,15 +93,9 @@ def code_box(current: str) -> str | None:
     return boxes[0] if boxes else None
 
 
-async def wait_for(session, page, predicate, description, *, timeout=30):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        current = await snapshot(session, page)
-        check_page(current)
-        if predicate(current):
-            return current
-        await asyncio.sleep(0.5)
-    raise TriangleError(f"Timed out waiting for Triangle {description}")
+wait_for = partial(
+    common.wait_for, bank="Triangle", error=TriangleError, check=check_page
+)
 
 
 async def authenticate(session, page, user: str, password: str) -> None:

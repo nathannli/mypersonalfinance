@@ -9,9 +9,11 @@ import shutil
 import tempfile
 import time
 from datetime import date
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
+from scripts import browseros_common as common
 from scripts.browseros_common import (
     FastMCPBrowserOSSession,
     act,
@@ -84,15 +86,7 @@ def required(current: str, name: str, roles=("button",)) -> str:
     return ref
 
 
-async def wait_for(session, page, predicate, description, *, timeout=30):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        current = await snapshot(session, page)
-        check_page(current)
-        if predicate(current):
-            return current
-        await asyncio.sleep(0.5)
-    raise CibcError(f"Timed out waiting for CIBC {description}")
+wait_for = partial(common.wait_for, bank="CIBC", error=CibcError, check=check_page)
 
 
 def code_field(current: str):

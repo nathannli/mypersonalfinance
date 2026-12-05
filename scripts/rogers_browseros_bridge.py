@@ -23,11 +23,12 @@ import re
 import shutil
 import tempfile
 import time
-from collections.abc import Callable
 from datetime import date, datetime, timezone
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
+from scripts import browseros_common as common
 from scripts.browseros_common import (
     BrowserOSSession,
     BrowserOSSessionFactory,
@@ -281,23 +282,9 @@ async def authenticate(
     )
 
 
-async def wait_for(
-    session: BrowserOSSession,
-    page: int,
-    predicate: Callable[[str], bool],
-    description: str,
-    *,
-    timeout: float = ACTION_TIMEOUT_SECONDS,
-    poll_seconds: float = 0.5,
-) -> str:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        current = await snapshot(session, page)
-        require_no_interactive_challenge(current)
-        if predicate(current):
-            return current
-        await asyncio.sleep(poll_seconds)
-    raise RuntimeError(f"Timed out waiting for Rogers {description}")
+wait_for = partial(
+    common.wait_for, bank="Rogers", check=require_no_interactive_challenge
+)
 
 
 def require_history_window(since: date, today: date | None = None) -> None:
