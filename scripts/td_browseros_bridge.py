@@ -17,39 +17,36 @@ Every TD screen fact lives in the VERIFIED UI FACTS block below and nowhere else
 """
 
 import asyncio
-import json
 import logging
 import os
 import re
 import shutil
 import tempfile
 import time
-import urllib.request
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from scripts.amex_browseros_bridge import (
+from scripts.browseros_common import (
     BrowserOSSession,
     BrowserOSSessionFactory,
     FastMCPBrowserOSSession,
+    InteractiveChallengeError,
+    NO_ACTIVE_PAGE_ERROR,
+    act,
     browseros_mcp_url,
     click,
+    controls,
+    displayed_value,
     download_path,
+    find_control,
     page_from_response,
+    page_url,
+    send_alert,
     snapshot,
 )
 from scripts.browser_common import move_download, wait_for_sms_code
-from scripts.simplii_browseros_bridge import (
-    NO_ACTIVE_PAGE_ERROR,
-    InteractiveChallengeError,
-    act,
-    controls,
-    displayed_value,
-    find_control,
-    page_url,
-)
 
 logger = logging.getLogger("td_browseros_bridge")
 
@@ -59,7 +56,6 @@ LOGIN_TIMEOUT_SECONDS = 5 * 60
 LOGIN_REJECTED_AFTER_SECONDS = 20
 APPROVAL_NOTICE_AFTER_SECONDS = 8
 POLL_SECONDS = 1.0
-ALERT_TIMEOUT_SECONDS = 10
 CHALLENGE_MARKERS = ("captcha",)
 APPROVAL_NOTICE = (
     "TD sign-in is waiting: open the TD app and approve the login request."
@@ -296,33 +292,6 @@ async def complete_verification(
     )
     await act(session, page, "focus", ref=field)
     await act(session, page, "press", key="Enter")
-
-
-def send_alert(message: str) -> None:
-    """Log the notice, and post it to the Discord alert bot when one is configured.
-
-    A failed post is logged by exception type only, never raised: a missing
-    notification must not abort a sign-in the person can still approve.
-    """
-    logger.warning(message)
-    url = os.environ.get("DISCORD_ALERT_URL", "")
-    if not url:
-        return
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        logger.warning("DISCORD_ALERT_URL is not an http(s) URL; notice not posted")
-        return
-    request = urllib.request.Request(
-        url,
-        data=json.dumps({"message": message}).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=ALERT_TIMEOUT_SECONDS):
-            pass
-    except Exception as exc:
-        logger.warning("Discord alert not delivered (%s)", type(exc).__name__)
 
 
 async def authenticate(

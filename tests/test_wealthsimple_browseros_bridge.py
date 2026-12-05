@@ -393,7 +393,7 @@ class TestRunScrape(unittest.TestCase):
 class TestReadRowsCompatibility(unittest.TestCase):
     def test_v3_read_rows_inline_spilled_and_legacy_wrapped(self):
         from unittest.mock import MagicMock
-        from scripts import amex_browseros_bridge as shared
+        from scripts import browseros_common as shared
 
         payload = {
             "rows": [

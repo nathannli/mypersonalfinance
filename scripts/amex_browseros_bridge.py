@@ -1,25 +1,30 @@
 """Local MCP bridge for unattended Amex activity downloads through BrowserOS neo."""
 
 import asyncio
-import json
 import os
 import re
-import socket
-import subprocess
 import time
-from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
-from fastmcp import Client, FastMCP
+from fastmcp import FastMCP
 
+from scripts.browser_common import move_download, validate_download
+from scripts.browseros_common import (
+    BrowserOSSession,
+    BrowserOSSessionFactory,
+    FastMCPBrowserOSSession,
+    browseros_mcp_url,
+    click,
+    download_path,
+    page_from_response,
+    snapshot,
+)
 from scripts.download_amex_transactions import (
     ACTION_TIMEOUT_SECONDS,
-    move_download,
-    validate_download,
     wait_for_amex_sms_code,
 )
 
@@ -28,186 +33,9 @@ load_dotenv()
 LOGIN_URL = "https://www.americanexpress.com/en-ca/account/login/"
 AUTHENTICATED_URL = "https://global.americanexpress.com/dashboard"
 AMEX_HOST_SUFFIX = "americanexpress.com"
-DEFAULT_BROWSEROS_MCP_URL = "http://127.0.0.1:9010/mcp"
-DEFAULT_BROWSEROS_DOWNLOAD_DIR = Path.home() / ".browseros" / "tool-output"
 MFA_TIMEOUT_SECONDS = 2 * 60
-BROWSEROS_START_TIMEOUT_SECONDS = 30
 
 mcp = FastMCP("Amex BrowserOS Bridge")
-
-
-class BrowserOSSession(Protocol):
-    async def call(
-        self,
-        tool_name: str,
-        arguments: dict[str, Any],
-        *,
-        timeout: float | None = None,
-    ) -> Any: ...
-
-
-class BrowserOSSessionFactory(Protocol):
-    def __call__(
-        self, endpoint: str
-    ) -> AbstractAsyncContextManager[BrowserOSSession]: ...
-
-
-class FastMCPBrowserOSSession:
-    """Small adapter that keeps BrowserOS MCP responses out of bridge callers."""
-
-    def __init__(self, endpoint: str):
-        self.endpoint = endpoint
-        self.client = Client(
-            endpoint,
-            timeout=ACTION_TIMEOUT_SECONDS,
-            init_timeout=ACTION_TIMEOUT_SECONDS,
-        )
-
-    async def __aenter__(self) -> "FastMCPBrowserOSSession":
-        await asyncio.to_thread(ensure_browseros_mcp, self.endpoint)
-        await self.client.__aenter__()
-        return self
-
-    async def __aexit__(self, *args: object) -> None:
-        await self.client.__aexit__(*args)
-
-    async def call(
-        self,
-        tool_name: str,
-        arguments: dict[str, Any],
-        *,
-        timeout: float | None = None,
-    ) -> Any:
-        try:
-            if timeout is None:
-                result = await self.client.call_tool(tool_name, arguments)
-            else:
-                result = await self.client.call_tool(
-                    tool_name, arguments, timeout=timeout
-                )
-        except Exception as exc:
-            raise RuntimeError(f"BrowserOS MCP {tool_name} failed: {exc}") from exc
-        return _normalize_mcp_result(tool_name, result)
-
-
-def _first_content_text(content: Any) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        if not content:
-            raise RuntimeError("BrowserOS returned empty content")
-        return response_text(content[0])
-    return response_text(content)
-
-
-def _read_confined_tool_output(raw_path: Any) -> str:
-    if not isinstance(raw_path, str) or not raw_path:
-        raise RuntimeError("BrowserOS returned an invalid tool output path")
-    root = DEFAULT_BROWSEROS_DOWNLOAD_DIR.expanduser().resolve()
-    try:
-        resolved = Path(raw_path).expanduser().resolve(strict=True)
-    except OSError as exc:
-        raise RuntimeError(
-            f"BrowserOS saved output file is missing or unreadable: {exc}"
-        ) from exc
-    if not resolved.is_relative_to(root):
-        raise RuntimeError("BrowserOS saved output path escapes tool-output directory")
-    if not resolved.is_file():
-        raise RuntimeError("BrowserOS saved output path is not a regular file")
-    try:
-        return resolved.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise RuntimeError(
-            f"BrowserOS saved output file could not be read: {exc}"
-        ) from exc
-
-
-def _normalize_mcp_result(tool_name: str, result: Any) -> Any:
-    data = getattr(result, "data", None)
-    content = getattr(result, "content", None)
-    if tool_name == "snapshot":
-        if isinstance(data, dict) and data.get("writtenToFile") is True:
-            return _read_confined_tool_output(data.get("path"))
-        if content is not None:
-            return _first_content_text(content)
-        return data
-    if tool_name == "evaluate_in_page":
-        if isinstance(data, dict):
-            if data.get("writtenToFile") is True:
-                raw = _read_confined_tool_output(data.get("path"))
-                try:
-                    envelope = json.loads(raw)
-                except json.JSONDecodeError as exc:
-                    raise RuntimeError(
-                        "BrowserOS saved evaluate output is invalid JSON"
-                    ) from exc
-                if (
-                    not isinstance(envelope, dict)
-                    or envelope.get("isError") is not False
-                ):
-                    raise RuntimeError(
-                        "BrowserOS saved evaluate output reported an error"
-                    )
-                structured = envelope.get("structuredContent")
-                if not isinstance(structured, dict) or "value" not in structured:
-                    raise RuntimeError(
-                        "BrowserOS saved evaluate output is missing structuredContent.value"
-                    )
-                return structured["value"]
-            return data.get("value")
-        if content is not None:
-            return _first_content_text(content)
-        return data
-    return data if data is not None else content
-
-
-def browseros_mcp_url() -> str:
-    endpoint = os.environ.get("BROWSEROS_MCP_URL", DEFAULT_BROWSEROS_MCP_URL)
-    parsed = urlparse(endpoint)
-    if (
-        parsed.scheme not in {"http", "https"}
-        or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise RuntimeError("BROWSEROS_MCP_URL must be a loopback HTTP(S) URL")
-    return endpoint
-
-
-def endpoint_listening(endpoint: str) -> bool:
-    parsed = urlparse(endpoint)
-    host = parsed.hostname
-    if host is None:
-        return False
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    try:
-        with socket.create_connection((host, port), timeout=1):
-            return True
-    except OSError:
-        return False
-
-
-def ensure_browseros_mcp(endpoint: str) -> None:
-    if endpoint_listening(endpoint):
-        return
-    try:
-        subprocess.run(
-            ["open", "-a", "BrowserOS neo"],
-            check=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise RuntimeError("Could not start BrowserOS neo") from exc
-    deadline = time.monotonic() + BROWSEROS_START_TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        if endpoint_listening(endpoint):
-            return
-        time.sleep(0.5)
-    raise RuntimeError(
-        f"BrowserOS MCP is not listening at {endpoint} after starting BrowserOS neo"
-    )
 
 
 def credentials() -> tuple[str, str]:
@@ -216,46 +44,6 @@ def credentials() -> tuple[str, str]:
     if not user or not password:
         raise RuntimeError("AMEX_USER and AMEX_PASSWORD must be configured locally")
     return user, password
-
-
-def response_text(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    text = getattr(response, "text", None)
-    if isinstance(text, str):
-        return text
-    if isinstance(response, dict):
-        text = response.get("text")
-        if isinstance(text, str):
-            return text
-        return "\n".join(response_text(value) for value in response.values())
-    if isinstance(response, list):
-        return "\n".join(response_text(value) for value in response)
-    return str(response)
-
-
-def page_from_response(response: Any) -> int:
-    if isinstance(response, dict):
-        page = response.get("page")
-        if isinstance(page, bool) or not isinstance(page, int) or page < 0:
-            raise RuntimeError("BrowserOS did not return a valid task-owned page id")
-        return page
-    if isinstance(response, list):
-        if not response:
-            raise RuntimeError("BrowserOS did not return a task-owned page")
-        first_text = response_text(response[0])
-    else:
-        first_text = response_text(response)
-    match = re.search(
-        r"\b(?:opened|created)\s+page\s+(\d+)\b", first_text, re.IGNORECASE
-    )
-    if match is None:
-        raise RuntimeError("BrowserOS did not return a task-owned page")
-    try:
-        return int(match.group(1))
-    except ValueError as exc:
-        # Python caps int() at 4300 digits, and this text is untrusted page content.
-        raise RuntimeError("BrowserOS returned an implausible page id") from exc
 
 
 def ref_for(snapshot: str, role: str, name: str) -> str:
@@ -315,43 +103,6 @@ def is_activity_page(snapshot: str) -> bool:
     return urlparse(amex_url(snapshot)).path.rstrip("/") == "/activity"
 
 
-def browseros_download_dir() -> Path:
-    return (
-        Path(os.environ.get("BROWSEROS_DOWNLOAD_DIR", DEFAULT_BROWSEROS_DOWNLOAD_DIR))
-        .expanduser()
-        .resolve()
-    )
-
-
-def download_path(response: Any) -> Path:
-    path: Path | None = None
-    if isinstance(response, dict):
-        for key in ("path", "download_path"):
-            value = response.get(key)
-            if isinstance(value, str):
-                path = Path(value)
-                break
-    if path is None:
-        # BrowserOS reports the save location in prose and appends " (n)" when
-        # the browser's own download directory already holds that name.
-        match = re.search(r"(/[\w./ ()-]+\.(?:csv|CSV))\b", response_text(response))
-        if match is None:
-            raise RuntimeError("BrowserOS did not return a downloaded CSV path")
-        path = Path(match.group(1))
-    resolved = path.expanduser().resolve()
-    try:
-        resolved.relative_to(browseros_download_dir())
-    except ValueError as exc:
-        raise RuntimeError(
-            "BrowserOS returned a path outside its download directory"
-        ) from exc
-    return resolved
-
-
-async def snapshot(session: BrowserOSSession, page: int) -> str:
-    return response_text(await session.call("snapshot", {"page": page}))
-
-
 async def wait_for_snapshot(
     session: BrowserOSSession, page: int, expected_text: str, timeout: int
 ) -> str:
@@ -362,10 +113,6 @@ async def wait_for_snapshot(
             return current
         await asyncio.sleep(0.5)
     raise RuntimeError(f"Timed out waiting for Amex {expected_text!r}")
-
-
-async def click(session: BrowserOSSession, page: int, ref: str) -> None:
-    await session.call("act", {"page": page, "kind": "click", "ref": ref})
 
 
 async def fill_login(

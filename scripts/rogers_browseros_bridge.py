@@ -28,26 +28,26 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from scripts.amex_browseros_bridge import (
+from scripts.browseros_common import (
     BrowserOSSession,
     BrowserOSSessionFactory,
     FastMCPBrowserOSSession,
+    InteractiveChallengeError,
+    NO_ACTIVE_PAGE_ERROR,
+    act,
     browseros_mcp_url,
     click,
+    control_named,
+    controls,
+    displayed_value,
     download_path,
+    find_control,
     page_from_response,
+    page_url,
+    require_named,
     snapshot,
 )
 from scripts.browser_common import move_download, wait_for_sms_code
-from scripts.simplii_browseros_bridge import (
-    NO_ACTIVE_PAGE_ERROR,
-    InteractiveChallengeError,
-    act,
-    controls,
-    displayed_value,
-    find_control,
-    page_url,
-)
 
 logger = logging.getLogger("rogers_browseros_bridge")
 
@@ -298,21 +298,6 @@ async def wait_for(
             return current
         await asyncio.sleep(poll_seconds)
     raise RuntimeError(f"Timed out waiting for Rogers {description}")
-
-
-def control_named(current: str, name: str, roles: tuple[str, ...]) -> str | None:
-    """Ref of the control whose whole name is `name`, ignoring case and padding."""
-    for _, found, ref in controls(current, roles):
-        if found.strip().lower() == name.lower():
-            return ref
-    return None
-
-
-def require_named(current: str, name: str, roles: tuple[str, ...], error: str) -> str:
-    ref = control_named(current, name, roles)
-    if ref is None:
-        raise RuntimeError(error)
-    return ref
 
 
 def require_history_window(since: date, today: date | None = None) -> None:

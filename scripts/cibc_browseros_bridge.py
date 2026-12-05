@@ -5,29 +5,29 @@ import asyncio
 import calendar
 import logging
 import os
-import re
-import select
 import shutil
-import sys
 import tempfile
-import termios
 import time
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
 
-from scripts.amex_browseros_bridge import (
+from scripts.browseros_common import (
     FastMCPBrowserOSSession,
+    act,
     browseros_mcp_url,
     click,
+    control_named,
+    controls,
     download_path,
+    find_control,
     page_from_response,
+    page_url,
+    read_verification_code,
+    send_alert,
     snapshot,
 )
 from scripts.browser_common import move_download
-from scripts.rogers_browseros_bridge import control_named
-from scripts.simplii_browseros_bridge import act, controls, find_control, page_url
-from scripts.td_browseros_bridge import send_alert
 
 
 class CibcError(RuntimeError):
@@ -75,64 +75,6 @@ def check_page(current: str) -> None:
         raise CibcError(
             "CIBC security challenge or site error; inspect the page and rerun"
         )
-
-
-def read_verification_code(
-    deadline: float,
-    *,
-    fd: int | None = None,
-    bank: str = "CIBC",
-    pattern: str = "[0-9]{6}",
-    hint: str = "exactly six ASCII digits",
-    error: type[RuntimeError] = CibcError,
-) -> str:
-    """Read hidden SSH terminal input; select bounds even blocked input."""
-    try:
-        fd = sys.stdin.fileno() if fd is None else fd
-    except (OSError, ValueError):
-        raise error(
-            f"{bank} MFA requires an interactive SSH terminal; no echo fallback"
-        ) from None
-    if not os.isatty(fd):
-        raise error(
-            f"{bank} MFA requires an interactive SSH terminal; no echo fallback"
-        )
-    previous = termios.tcgetattr(fd)
-    hidden = termios.tcgetattr(fd)
-    hidden[3] &= ~(termios.ECHO | termios.ECHONL)
-    pending = b""
-    try:
-        termios.tcsetattr(fd, termios.TCSANOW, hidden)
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise error(f"Timed out waiting for {bank} verification code; rerun")
-            print(f"{bank} verification code: ", end="", file=sys.stderr, flush=True)
-            while b"\n" not in pending:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
-                    raise error(
-                        f"Timed out waiting for {bank} verification code; rerun"
-                    )
-                chunk = os.read(fd, 1024)
-                if not chunk:
-                    raise error(f"{bank} verification input ended; rerun")
-                pending += chunk
-            line, pending = pending.split(b"\n", 1)
-            print(file=sys.stderr)
-            code = line.decode("ascii", errors="replace").strip()
-            if re.fullmatch(pattern, code):
-                if time.monotonic() >= deadline:
-                    raise error(
-                        f"Timed out waiting for {bank} verification code; rerun"
-                    )
-                return code
-            print(f"Enter {hint}.", file=sys.stderr)
-    except BaseException:
-        termios.tcflush(fd, termios.TCIFLUSH)
-        raise
-    finally:
-        termios.tcsetattr(fd, termios.TCSANOW, previous)
 
 
 def required(current: str, name: str, roles=("button",)) -> str:
@@ -186,7 +128,7 @@ async def authenticate(session, page, user: str, password: str) -> None:
             send_alert(
                 "CIBC sign-in needs your push verification code. Enter it in the SSH terminal, not Discord."
             )
-            code = read_verification_code(mfa_deadline)
+            code = read_verification_code(mfa_deadline, error=CibcError)
             current = await snapshot(session, page)
             require_origin(current, secret=True)
             field = code_field(current)

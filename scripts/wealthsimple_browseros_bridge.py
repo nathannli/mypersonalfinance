@@ -13,13 +13,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from scripts.amex_browseros_bridge import (
+from scripts.browseros_common import (
     BrowserOSSession,
     BrowserOSSessionFactory,
     FastMCPBrowserOSSession,
     browseros_mcp_url,
+    button_ref,
     click,
     page_from_response,
+    refs_for_role,
     response_text,
     snapshot,
 )
@@ -142,18 +144,6 @@ def is_activity_page(current: str, target: str) -> bool:
 def is_logged_in_elsewhere(current: str) -> bool:
     path = urlparse(page_url(current)).path
     return path.startswith("/app/") and not path.startswith("/app/login")
-
-
-def refs_for_role(current: str, role: str) -> list[str]:
-    return re.findall(rf"- {re.escape(role)}\b[^\n]*\[ref=(e\d+)\]", current)
-
-
-def button_ref(current: str, name: str) -> str | None:
-    match = re.search(
-        rf'- button "{re.escape(name)}"(?![^\n]*\[disabled\])[^\n]*\[ref=(e\d+)\]',
-        current,
-    )
-    return match.group(1) if match else None
 
 
 def require_no_interactive_challenge(current: str) -> None:
