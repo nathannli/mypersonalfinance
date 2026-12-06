@@ -1,8 +1,8 @@
 """V3: no tracked file carries a real bank descriptor.
 
 The repository is public. A merchant row in a committed ``.sql`` file is a
-permanent behavioural profile in public git history: the 164 exact-match and
-100 substring rows in ``finance`` name insurers, dentists, a gym, a
+permanent behavioural profile in public git history: the 207 exact-match and
+127 substring rows in ``finance`` name insurers, dentists, a gym, a
 student-loan servicer, TCM and rehab providers, and specific neighbourhood
 grocers. So the tracked files under ``ddl/`` carry schema, constraints, and the
 taxonomy, and no merchant rows.
@@ -58,14 +58,18 @@ TEXT_SUFFIXES = frozenset({".py", ".sql", ".json", ".md", ".sh", ".yml", ".yaml"
 TAXONOMY_NAMES = frozenset(
     {
         "AI",
+        "Amazon",
         "ApartmentRental",
         "Car Maintenance",
+        "Cash",
         "Charity",
         "China2026",
         "Clothes",
         "Clothing",
         "Coding",
+        "Coffee & Snacks",
         "Commuting",
+        "Computers",
         "Debt",
         "Donation",
         "Eating Out",
@@ -79,6 +83,7 @@ TAXONOMY_NAMES = frozenset(
         "Full Reimburse",
         "Fund Tfr",
         "Gas",
+        "Gift Cards",
         "Grocery",
         "Health",
         "Hobbies",

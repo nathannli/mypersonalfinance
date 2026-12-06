@@ -11,6 +11,7 @@ import ast
 import random
 import re
 import unittest
+from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
@@ -27,6 +28,7 @@ from services.deterministic_categorization import (
     find_substring_auto_match,
     resolve_deterministic_choice,
     resolve_statement_reference,
+    substring_rule_matches,
 )
 
 CHOICES = [
@@ -59,6 +61,12 @@ CHOICES = [
         "category_id": 10,
         "subcategory_name": "Travel",
         "category_name": "Travel",
+    },
+    {
+        "subcategory_id": 41,
+        "category_id": 10,
+        "subcategory_name": "Gift Cards",
+        "category_name": "Shopping",
     },
 ]
 
@@ -142,6 +150,38 @@ class TestFindSubstringAutoMatch(unittest.TestCase):
         self.assertEqual(
             find_substring_auto_match("ACME", [("acme", "Food", "Grocery")]),
             ("Food", "Grocery"),
+        )
+
+
+class TestShortSubstringRules(unittest.TestCase):
+    """A rule of five characters or fewer must match a whole word.
+
+    ``esso`` is a live gas-station rule that used to match the restaurant
+    descriptor ``ISTANBUL CAFE & ESPRESSO``.
+    """
+
+    ROWS = [("esso", "Commuting", "Gas")]
+
+    def test_short_rule_does_not_match_inside_a_longer_word(self):
+        self.assertIsNone(
+            find_substring_auto_match("ISTANBUL CAFE & ESPRESSO", self.ROWS)
+        )
+        self.assertFalse(substring_rule_matches("esso", "espresso"))
+
+    def test_short_rule_matches_the_whole_word(self):
+        for merchant in ("ESSO STATION", "NORTH ESSO", "ESSO12 TOWN", "ESSO'S"):
+            self.assertEqual(
+                find_substring_auto_match(merchant, self.ROWS),
+                ("Commuting", "Gas"),
+                merchant,
+            )
+
+    def test_longer_rule_still_matches_inside_a_word(self):
+        self.assertEqual(
+            find_substring_auto_match(
+                "PAYPAL *UNIQLOSHOP", [("uniqlo", "Shopping", "Clothes")]
+            ),
+            ("Shopping", "Clothes"),
         )
 
 
@@ -343,7 +383,7 @@ class TestAutoMatchRowsNameLivePairs(unittest.TestCase):
     def test_the_fixture_parsed_a_real_taxonomy(self) -> None:
         # Guard the vacuous pass. If the regexes stopped matching, the
         # assertions below would pass over an empty list and prove nothing.
-        self.assertEqual(len(self.choices), 36, "expected 36 live subcategories")
+        self.assertEqual(len(self.choices), 41, "expected 41 live subcategories")
         names = {(c["category_name"], c["subcategory_name"]) for c in self.choices}
         self.assertIn(("Misc", "Misc"), names)
         self.assertIn(("Shopping", "Misc"), names)
@@ -442,7 +482,7 @@ class TestAutoMatchRowsNameLivePairs(unittest.TestCase):
         rows = PARENTS_SEED_ROW_RE.findall(
             (self.seed / "parents_finance.auto_match.sql").read_text(encoding="utf-8")
         )
-        self.assertEqual(len(rows), 203, "expected 203 live parents auto_match rows")
+        self.assertEqual(len(rows), 210, "expected 210 live parents auto_match rows")
         self.assertEqual(
             {},
             {
@@ -643,6 +683,55 @@ class TestResolveDeterministicChoice(unittest.TestCase):
             with self.subTest(value=lookup.value, error=lookup.error):
                 result = self.resolve(lookup=lookup)
                 self.assertIsInstance(result.outcome, DeterministicOutcome)
+
+
+class TestGiftCardOverride(unittest.TestCase):
+    """Longo's / Metro round $50 multiples are Amazon gift cards."""
+
+    def resolve(self, merchant, amount, lookup=None):
+        return resolve_deterministic_choice(
+            card_type="amex",
+            cc_category=None,
+            choices=CHOICES,
+            auto_match=(
+                lookup if lookup is not None else CountingLookup(("Food", "Grocery"))
+            ),
+            merchant=merchant,
+            amount=amount,
+        )
+
+    def test_round_multiple_at_longo_resolves_to_gift_cards(self):
+        result = self.resolve("LONGO'S # 5 SAMPLEVILLE", Decimal("200.00"))
+        self.assertEqual(result.outcome, DeterministicOutcome.MATCHED)
+        self.assertEqual(result.choice["category_name"], "Shopping")
+        self.assertEqual(result.choice["subcategory_name"], "Gift Cards")
+
+    def test_float_amount_from_a_statement_is_handled(self):
+        self.assertTrue(dc.is_gift_card_purchase("METRO  752", 500.0))
+
+    def test_non_multiple_falls_through_to_the_merchant_rule(self):
+        lookup = CountingLookup(("Food", "Grocery"))
+        result = self.resolve("LONGO'S # 5", Decimal("203.47"), lookup)
+        self.assertEqual(result.choice["subcategory_name"], "Grocery")
+        self.assertEqual(lookup.calls, 1)
+
+    def test_round_amount_at_another_merchant_is_not_a_gift_card(self):
+        result = self.resolve("FARM BOY #28", Decimal("200.00"))
+        self.assertEqual(result.choice["subcategory_name"], "Grocery")
+
+    def test_zero_and_negative_amounts_are_not_gift_cards(self):
+        for amount in (Decimal("0.00"), Decimal("-200.00")):
+            with self.subTest(amount=amount):
+                self.assertFalse(dc.is_gift_card_purchase("LONGO'S", amount))
+
+    def test_unparseable_amount_is_not_a_gift_card(self):
+        self.assertFalse(dc.is_gift_card_purchase("LONGO'S", "not an amount"))
+
+    def test_only_the_grocery_descriptors_match(self):
+        self.assertTrue(
+            dc.is_gift_card_purchase("METRO  771 NEWMARKET", Decimal("100"))
+        )
+        self.assertFalse(dc.is_gift_card_purchase("METROTOWN MALL", Decimal("100")))
 
 
 class TestModulePurity(unittest.TestCase):

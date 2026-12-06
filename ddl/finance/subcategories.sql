@@ -12,7 +12,7 @@ INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (1, 'C
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (2, 'Gas', 1, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (3, 'Parking', 1, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (4, 'Rides', 1, 1) ON CONFLICT DO NOTHING;
-INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (5, 'Transit', 1, 2) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (5, 'Transit', 1, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (6, 'OSAP', 2, 2) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (7, 'Hobbies', 3, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (8, 'Media', 3, 1) ON CONFLICT DO NOTHING;
@@ -29,9 +29,9 @@ INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (18, '
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (19, 'Misc', 8, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (20, 'Subscriptions', 8, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (21, 'Fitness', 9, 2) ON CONFLICT DO NOTHING;
-INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (22, 'Health', 9, 2) ON CONFLICT DO NOTHING;
-INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (23, 'Hygiene', 9, 2) ON CONFLICT DO NOTHING;
-INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (24, 'Learning', 9, 2) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (22, 'Health', 9, 1) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (23, 'Hygiene', 9, 1) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (24, 'Learning', 9, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (25, 'Clothes', 10, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (26, 'Electronics', 10, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (27, 'Household', 10, 1) ON CONFLICT DO NOTHING;
@@ -44,5 +44,10 @@ INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (33, '
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (34, 'China2026', 11, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (35, 'Paris2026', 11, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (36, 'AI', 13, 1) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (37, 'Computers', 10, 1) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (38, 'Amazon', 10, 1) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (39, 'Cash', 8, 1) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (40, 'Coffee & Snacks', 4, 1) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (41, 'Gift Cards', 10, 1) ON CONFLICT DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('subcategories', 'id'), (SELECT max(id) FROM subcategories));

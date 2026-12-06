@@ -1,4 +1,3 @@
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date
@@ -10,6 +9,7 @@ from db.finance_base import FinanceDB
 from services.deterministic_categorization import (
     DeterministicOutcome,
     resolve_parents_choice,
+    substring_rule_matches,
 )
 from services.enriched_categorization import (
     PacketResolution,
@@ -26,24 +26,6 @@ from services.transaction_categorization import (
     build_canonical_context,
     normalize_context_text,
 )
-
-
-# Rules this short turn up inside unrelated words ("esso" in "espresso").
-SHORT_RULE_LENGTH = 5
-
-
-def substring_rule_matches(rule: str, merchant: str) -> bool:
-    """Whether a lowercase rule matches a lowercased merchant.
-
-    A short rule must be a whole word: no letter may touch a letter at either end
-    of it, though digits and symbols may, and a plural "s" is allowed.
-    """
-    if len(rule) > SHORT_RULE_LENGTH:
-        return rule in merchant
-    letter = r"[^\W\d_]"
-    start = f"(?<!{letter})" if rule[:1].isalpha() else ""
-    end = f"(?:'?s)?(?!{letter})" if rule[-1:].isalpha() else ""
-    return re.search(start + re.escape(rule) + end, merchant) is not None
 
 
 class ParentsFinanceDB(FinanceDB):

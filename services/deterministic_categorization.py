@@ -11,17 +11,37 @@ incapable of mutating anything (V4).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 
+from services.gift_cards import TARGET_PAIR, is_gift_card_purchase
 from services.transaction_categorization import normalize_context_text
 from sources.csv.rogers import RogersStatement
 from sources.csv.simplii_visa import SimpliiVisaStatement
 
 ROGERS_CARD_TYPE = "rogers"
 SIMPLII_VISA_CARD_TYPE = "simplii_visa"
+# Rules this short turn up inside unrelated words ("esso" in "espresso").
+SHORT_RULE_LENGTH = 5
+
+
+def substring_rule_matches(rule: str, merchant: str) -> bool:
+    """Whether a lowercase rule matches a lowercased merchant.
+
+    A short rule must be a whole word: no letter may touch a letter at either end
+    of it, though digits and symbols may, and a plural "s" is allowed. This is
+    what keeps the gas-station rule ``esso`` from matching ``espresso`` while
+    still matching ``ESSO STATION``, ``NORTH ESSO`` and ``ESSO'S``.
+    """
+    if len(rule) > SHORT_RULE_LENGTH:
+        return rule in merchant
+    letter = r"[^\W\d_]"
+    start = f"(?<!{letter})" if rule[:1].isalpha() else ""
+    end = f"(?:'?s)?(?!{letter})" if rule[-1:].isalpha() else ""
+    return re.search(start + re.escape(rule) + end, merchant) is not None
 
 
 class DeterministicOutcome(StrEnum):
@@ -76,13 +96,14 @@ def find_substring_auto_match(
     """The first ``(substring, category, subcategory)`` rule that matches.
 
     The stored pattern is compared as written, against a lowercased merchant
-    only, because the rows are authored lowercase. Several matching rules
-    resolve to the first row rather than raising, which is the established
-    behaviour of this table.
+    only, because the rows are authored lowercase. A rule of five characters or
+    fewer must match a whole word, so ``esso`` does not match ``espresso``.
+    Several matching rules resolve to the first row rather than raising, which
+    is the established behaviour of this table.
     """
     lowered = merchant.lower()
     for pattern, category, subcategory in rows:
-        if pattern in lowered:
+        if substring_rule_matches(pattern, lowered):
             return (category, subcategory)
     return None
 
@@ -151,6 +172,8 @@ def resolve_deterministic_choice(
             and amount == Decimal("9.00")
         ):
             reference = ("Coding", "AI")
+        elif is_gift_card_purchase(merchant, amount):
+            reference = TARGET_PAIR
         else:
             reference = resolve_statement_reference(
                 card_type, cc_category, auto_match=auto_match

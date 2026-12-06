@@ -17,7 +17,7 @@ errors.
 | `ddl/seed/` | **gitignored** merchant rows, generated from live |
 
 The split is not cosmetic. This repository is public, and a merchant row is a
-behavioural profile: the 164 exact-match and 100 substring rows in `finance`
+behavioural profile: the 207 exact-match and 127 substring rows in `finance`
 alone name insurers, dentists, a gym, a student-loan servicer, TCM and rehab
 providers, and specific neighbourhood grocers. So the tracked files carry
 `CREATE TABLE`, constraints, and the taxonomy, and nothing else. The taxonomy
