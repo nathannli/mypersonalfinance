@@ -43,3 +43,8 @@ tests/test_private_*.py
 # scripts/export_ddl_seed.py. Private checkout only, same reason as
 # tests/test_private_*.py above: this repository is public.
 ddl/seed/
+
+# One-time finance backfills that embed live statement descriptors. Their work
+# is already applied; the private checkout copies stay out of the public repo.
+scripts/one-time/apply_finance_categorization_rules.py
+scripts/one-time/reclassify_finance_expenses.py

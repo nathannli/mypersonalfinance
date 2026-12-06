@@ -114,10 +114,10 @@ def finance() -> None:
         db,
         "select id, name, category_id, expense_type_id from subcategories order by id",
     )
-    check(len(sub) == 36, "F2a finance.subcategories row count = 36", f"got {len(sub)}")
+    check(len(sub) == 41, "F2a finance.subcategories row count = 41", f"got {len(sub)}")
     check(
-        [r[0] for r in sub] == list(range(1, 37)),
-        "F2b finance.subcategories ids 1..36, no gaps",
+        [r[0] for r in sub] == list(range(1, 42)),
+        "F2b finance.subcategories ids 1..41, no gaps",
         f"got {[r[0] for r in sub]}",
     )
     for sid, sname in ((34, "China2026"), (35, "Paris2026"), (36, "AI")):
@@ -125,6 +125,19 @@ def finance() -> None:
             (sid, sname) in [(r[0], r[1]) for r in sub],
             f"F2c finance.subcategories id {sid} is {sname!r}",
             f"got {[r[:2] for r in sub if r[0] in (34, 35, 36)]}",
+        )
+
+    for sid, sname in (
+        (37, "Computers"),
+        (38, "Amazon"),
+        (39, "Cash"),
+        (40, "Coffee & Snacks"),
+        (41, "Gift Cards"),
+    ):
+        check(
+            (sid, sname) in [(r[0], r[1]) for r in sub],
+            f"F2d finance.subcategories id {sid} is {sname!r}",
+            f"got {[r[:2] for r in sub if r[0] in (37, 38, 39, 40, 41)]}",
         )
 
     et_col = cols(db, "subcategories").get("expense_type_id")
@@ -292,13 +305,23 @@ def finance() -> None:
             multi += 1
             if len({(c, s) for _, c, s in hits}) > 1:
                 conflicts += 1
-    check(multi == 74, "F15 74 merchants match >1 substring rule", f"got {multi}")
+    check(multi == 72, "F15 72 merchants match >1 substring rule", f"got {multi}")
     check(conflicts == 0, "F15b 0 of them disagree on the answer", f"got {conflicts}")
 
     # committed DDL now carries the rows §I recorded as missing
     ddl_cat = ddl_text("ddl/finance/categories.sql")
     ddl_sub = ddl_text("ddl/finance/subcategories.sql")
-    for name in ("Coding", "China2026", "Paris2026", "AI"):
+    for name in (
+        "Coding",
+        "China2026",
+        "Paris2026",
+        "AI",
+        "Computers",
+        "Amazon",
+        "Cash",
+        "Coffee & Snacks",
+        "Gift Cards",
+    ):
         where = ddl_cat if name == "Coding" else ddl_sub
         check(
             f"'{name}'" in where,
@@ -487,7 +510,7 @@ def parents() -> None:
                 ("categories", 13),
                 ("substring_auto_match", 100),
                 ("merchant_name_auto_match", 164),
-                ("subcategories", 36),
+                ("subcategories", 41),
                 ("expense_type", 2),
             ),
         ),
