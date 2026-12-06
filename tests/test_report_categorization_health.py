@@ -6,17 +6,23 @@ pure function precisely so this file needs no database and no network.
 
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
 from decimal import Decimal
+from pathlib import Path
 
 from scripts.report_categorization_health import (
+    AcceptedMerchant,
     Expense,
     Rule,
     TaxonomyEntry,
     build_report,
+    load_allowlist,
     replay,
     render_text,
 )
+from utils.repo_paths import repo_root
 
 TAXONOMY = [
     TaxonomyEntry(1, "Food", "Grocery"),
@@ -379,6 +385,200 @@ class TestGiftCardOverride(unittest.TestCase):
 
         self.assertEqual(report["summary"]["contradictions"], 1)
         self.assertEqual(report["summary"]["overrides"], 0)
+
+
+class TestAcceptedUnruledAllowlist(unittest.TestCase):
+    def test_allowlisted_recurring_merchant_leaves_the_new_queue(self):
+        accepted = [
+            AcceptedMerchant(
+                "RAMEN SHOP", "Food", "Eating Out", "occasional restaurant"
+            )
+        ]
+        report = build_report(
+            TAXONOMY,
+            {},
+            [],
+            [expense("RAMEN SHOP", "Food", "Eating Out", "10.00")] * 3,
+            accepted,
+        )
+
+        self.assertEqual(report["unruled_recurring"], [])
+        self.assertEqual(report["summary"]["unruled"], 3)
+        self.assertEqual(report["summary"]["unruled_accepted"], 3)
+        self.assertEqual(
+            report["accepted_unruled"],
+            [
+                {
+                    "merchant": "RAMEN SHOP",
+                    "category": "Food",
+                    "subcategory": "Eating Out",
+                    "rows": 3,
+                    "spend": 30.0,
+                    "reason": "occasional restaurant",
+                }
+            ],
+        )
+
+    def test_allowlist_is_keyed_by_merchant_and_pair(self):
+        accepted = [AcceptedMerchant("MARKET", "Food", "Grocery", "accepted")]
+        report = build_report(
+            TAXONOMY,
+            {},
+            [],
+            [expense("MARKET", "Food", "Eating Out", "10.00")] * 3,
+            accepted,
+        )
+
+        self.assertEqual(len(report["unruled_recurring"]), 1)
+        self.assertEqual(report["accepted_unruled"], [])
+
+    def test_below_threshold_allowlisted_merchant_is_neither_new_nor_stale(self):
+        accepted = [AcceptedMerchant("MARKET", "Food", "Grocery", "accepted")]
+        report = build_report(
+            TAXONOMY,
+            {},
+            [],
+            [expense("MARKET", "Food", "Grocery", "10.00")],
+            accepted,
+        )
+
+        self.assertEqual(report["unruled_recurring"], [])
+        self.assertEqual(report["accepted_unruled"], [])
+        self.assertEqual(report["stale_allowlist"], [])
+        self.assertEqual(report["summary"]["unruled_accepted"], 1)
+
+    def test_allowlist_entry_matching_no_unruled_row_is_stale(self):
+        accepted = [AcceptedMerchant("GONE SHOP", "Food", "Grocery", "accepted")]
+        report = build_report(
+            TAXONOMY,
+            {},
+            [],
+            [expense("MARKET", "Food", "Grocery", "10.00")],
+            accepted,
+        )
+
+        self.assertEqual(
+            report["stale_allowlist"],
+            [
+                {
+                    "merchant": "GONE SHOP",
+                    "category": "Food",
+                    "subcategory": "Grocery",
+                    "reason": "accepted",
+                }
+            ],
+        )
+
+    def test_rendered_report_segments_accepted_from_new(self):
+        accepted = [
+            AcceptedMerchant(
+                "RAMEN SHOP", "Food", "Eating Out", "occasional restaurant"
+            )
+        ]
+        report = build_report(
+            TAXONOMY,
+            {},
+            [],
+            [expense("RAMEN SHOP", "Food", "Eating Out", "10.00")] * 3,
+            accepted,
+        )
+
+        rendered = render_text(report)
+
+        self.assertIn("unruled recurring merchants (>= 3 rows, 0 new)", rendered)
+        self.assertIn("accepted unruled merchants (1 allowlisted)", rendered)
+        self.assertIn("stale allowlist entries (0)", rendered)
+
+
+class TestAllowlistLoading(unittest.TestCase):
+    def test_missing_file_is_an_empty_allowlist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "allowlist.json"
+
+            self.assertEqual(load_allowlist(path), [])
+
+    def test_entries_are_read_with_their_reason(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "allowlist.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "accepted": [
+                            {
+                                "merchant": "RAMEN SHOP",
+                                "category": "Food",
+                                "subcategory": "Eating Out",
+                                "reason": "occasional restaurant",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                load_allowlist(path),
+                [
+                    AcceptedMerchant(
+                        "RAMEN SHOP", "Food", "Eating Out", "occasional restaurant"
+                    )
+                ],
+            )
+
+    def test_entry_without_a_reason_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "allowlist.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "accepted": [
+                            {
+                                "merchant": "RAMEN SHOP",
+                                "category": "Food",
+                                "subcategory": "Eating Out",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaises(ValueError):
+                load_allowlist(path)
+
+    def test_duplicate_entry_is_rejected(self):
+        entry = {
+            "merchant": "RAMEN SHOP",
+            "category": "Food",
+            "subcategory": "Eating Out",
+            "reason": "occasional restaurant",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "allowlist.json"
+            path.write_text(
+                json.dumps({"version": 1, "accepted": [entry, entry]}),
+                encoding="utf-8",
+            )
+
+            with self.assertRaises(ValueError):
+                load_allowlist(path)
+
+    def test_unknown_version_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "allowlist.json"
+            path.write_text(
+                json.dumps({"version": 2, "accepted": []}), encoding="utf-8"
+            )
+
+            with self.assertRaises(ValueError):
+                load_allowlist(path)
+
+    def test_allowlist_path_is_gitignored(self):
+        # The file names real bank descriptors and this repository is public.
+        ignore = (repo_root() / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn(".categorization-accepted-unruled.json", ignore)
 
 
 if __name__ == "__main__":

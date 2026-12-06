@@ -6,7 +6,7 @@ bucket was filled, and neither event leaves a trace. This report replays the
 live rules over the live expenses so that drift is visible as a number instead
 of being discovered by accident.
 
-Six sections:
+Eight sections:
 
 - **rule contradictions** — rows whose stored category/subcategory is not what
   the live rule engine would choose today, excluding the three deliberate
@@ -19,7 +19,14 @@ Six sections:
   them as a contradiction would make the queue noisy and hide the rows that
   are actually wrong.
 - **unruled recurring merchants** — merchants with >= 3 rows that no exact or
-  substring rule covers; the worth-fixing subset of the long tail.
+  substring rule covers and the private allowlist does not accept; the
+  worth-fixing subset of the long tail.
+- **accepted unruled merchants** — recurring groups left unruled on purpose:
+  person e-transfers, trip purchases and occasional restaurants whose purpose
+  is not derivable from the descriptor. Each carries the reason it is accepted,
+  and none of them appears in the review queue above.
+- **stale allowlist entries** — allowlist entries that match no unruled row any
+  more, usually because a rule or a recategorization removed the merchant.
 - **dead subcategories** — taxonomy pairs with no rules and no expenses. A pair,
   not a subcategory name: `Misc / Misc` and `Shopping / Misc` share the name
   `Misc`, so a name-only check marks one live bucket dead as soon as the other
@@ -30,6 +37,12 @@ Six sections:
 
 It reads and never writes. `--json` emits the same report as machine-readable
 JSON.
+
+The allowlist is `.categorization-accepted-unruled.json` at the repository root,
+gitignored for the same reason as `ddl/seed/`: it names real bank descriptors.
+Its shape is `{"version": 1, "accepted": [{merchant, category, subcategory,
+reason}]}`. A missing file is an empty allowlist, so a fresh checkout still
+reports every recurring merchant as new.
 
 Known limitation: the loader applies two statement-level rules that cannot be
 replayed from `expenses`, because the card statement category is not stored —
@@ -49,6 +62,7 @@ import json
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
 import psycopg
@@ -56,9 +70,12 @@ import psycopg
 from config import Config
 from services.deterministic_categorization import substring_rule_matches
 from services.gift_cards import TARGET_PAIR, is_gift_card_purchase
+from utils.repo_paths import repo_root
 
 DATABASE = "finance"
 UNRULED_MIN_ROWS = 3
+ALLOWLIST_VERSION = 1
+ALLOWLIST_PATH = repo_root() / ".categorization-accepted-unruled.json"
 MISC_BUCKETS = (("Misc", "Misc"), ("Shopping", "Misc"))
 REIMBURSEMENT_CATEGORY = "Full Reimburse"
 TRAVEL_CATEGORY = "Travel"
@@ -92,6 +109,22 @@ class Expense:
     cost: Decimal
 
 
+@dataclass(frozen=True)
+class AcceptedMerchant:
+    """One unruled merchant group the allowlist deliberately accepts."""
+
+    merchant: str
+    category: str
+    subcategory: str
+    reason: str
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        """The unruled group this entry accepts."""
+
+        return (self.merchant, self.category, self.subcategory)
+
+
 def replay(
     merchant: str,
     exact: Mapping[str, tuple[str, str]],
@@ -117,6 +150,71 @@ def replay(
 
 def _money(value: Decimal | float) -> float:
     return round(float(value), 2)
+
+
+def _unruled_item(
+    key: tuple[str, str, str], value: list, reason: str | None = None
+) -> dict[str, object]:
+    item: dict[str, object] = {
+        "merchant": key[0],
+        "category": key[1],
+        "subcategory": key[2],
+        "rows": value[0],
+        "spend": _money(value[1]),
+    }
+    if reason is not None:
+        item["reason"] = reason
+    return item
+
+
+def load_allowlist(path: Path) -> list[AcceptedMerchant]:
+    """Read the private accepted-unruled allowlist, or nothing if it is absent.
+
+    Every entry names a real merchant, which is why the file is gitignored. A
+    missing file is an empty allowlist so a fresh checkout still works. A
+    malformed one raises instead of being ignored: silently reading it as empty
+    would turn one typo into a queue of merchants the user already accepted.
+    """
+
+    if not path.exists():
+        return []
+
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path.name} is not valid JSON: {exc}") from exc
+
+    if not isinstance(payload, dict) or payload.get("version") != ALLOWLIST_VERSION:
+        raise ValueError(
+            f"{path.name} must be an object with version {ALLOWLIST_VERSION}"
+        )
+
+    entries = payload.get("accepted")
+    if not isinstance(entries, list):
+        raise ValueError(f"{path.name} needs an 'accepted' list")
+
+    accepted: list[AcceptedMerchant] = []
+    seen: set[tuple[str, str, str]] = set()
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            raise ValueError(f"{path.name} accepted[{index}] is not an object")
+        fields = {
+            field: entry.get(field)
+            for field in ("merchant", "category", "subcategory", "reason")
+        }
+        for field, value in fields.items():
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(
+                    f"{path.name} accepted[{index}] needs a non-empty {field!r}"
+                )
+        accepted_entry = AcceptedMerchant(**fields)
+        if accepted_entry.key in seen:
+            raise ValueError(
+                f"{path.name} accepted[{index}] repeats {accepted_entry.merchant!r}"
+            )
+        seen.add(accepted_entry.key)
+        accepted.append(accepted_entry)
+    return accepted
 
 
 def override_reason(
@@ -149,6 +247,7 @@ def build_report(
     exact: Mapping[str, tuple[str, str]],
     substrings: Sequence[Rule],
     expenses: Sequence[Expense],
+    accepted: Sequence[AcceptedMerchant] = (),
 ) -> dict[str, object]:
     """The whole report, computed from plain values.
 
@@ -243,6 +342,19 @@ def build_report(
         and (entry.category, entry.subcategory) not in rule_pairs
     ]
 
+    accepted_by_key = {entry.key: entry for entry in accepted}
+    recurring = sorted(
+        (pair for pair in unruled.items() if pair[1][0] >= UNRULED_MIN_ROWS),
+        key=lambda pair: (-pair[1][0], -pair[1][1]),
+    )
+    accepted_rows = sum(
+        value[0] for key, value in unruled.items() if key in accepted_by_key
+    )
+    stale = sorted(
+        (entry for entry in accepted if entry.key not in unruled),
+        key=lambda entry: entry.merchant.lower(),
+    )
+
     rows = len(expenses)
     agreement = (matched - contradiction_rows - override_rows) / rows if rows else 0.0
     return {
@@ -253,6 +365,7 @@ def build_report(
             "contradictions": contradiction_rows,
             "overrides": override_rows,
             "unruled": unruled_rows,
+            "unruled_accepted": accepted_rows,
             "agreement_rate": round(agreement, 4),
         },
         "broken_rules": sorted(
@@ -286,17 +399,23 @@ def build_report(
             )
         ],
         "unruled_recurring": [
+            _unruled_item(key, value)
+            for key, value in recurring
+            if key not in accepted_by_key
+        ],
+        "accepted_unruled": [
+            _unruled_item(key, value, accepted_by_key[key].reason)
+            for key, value in recurring
+            if key in accepted_by_key
+        ],
+        "stale_allowlist": [
             {
-                "merchant": key[0],
-                "category": key[1],
-                "subcategory": key[2],
-                "rows": value[0],
-                "spend": _money(value[1]),
+                "merchant": entry.merchant,
+                "category": entry.category,
+                "subcategory": entry.subcategory,
+                "reason": entry.reason,
             }
-            for key, value in sorted(
-                unruled.items(), key=lambda item: (-item[1][0], -item[1][1])
-            )
-            if value[0] >= UNRULED_MIN_ROWS
+            for entry in stale
         ],
         "dead_subcategories": sorted(dead, key=lambda item: item["id"]),
         "misc_composition": [
@@ -314,7 +433,9 @@ def build_report(
     }
 
 
-def load_report(connection_string: str) -> dict[str, object]:
+def load_report(
+    connection_string: str, accepted: Sequence[AcceptedMerchant] = ()
+) -> dict[str, object]:
     """Read the live `finance` database and build the report."""
 
     uri = f"{connection_string}/{DATABASE}"
@@ -347,7 +468,7 @@ def load_report(connection_string: str) -> dict[str, object]:
         )
         expenses = [Expense(*row) for row in cur.fetchall()]
 
-    return build_report(taxonomy, exact, substrings, expenses)
+    return build_report(taxonomy, exact, substrings, expenses, accepted)
 
 
 def render_text(report: Mapping[str, object]) -> str:
@@ -361,7 +482,8 @@ def render_text(report: Mapping[str, object]) -> str:
         f"  rule matched {summary['matched']}   "
         f"contradictions {summary['contradictions']}   "
         f"overrides {summary['overrides']}   "
-        f"no rule {summary['unruled']}   "
+        f"no rule {summary['unruled']} "
+        f"({summary['unruled_accepted']} allowlisted)   "
         f"agreement {summary['agreement_rate']:.1%}",
     ]
 
@@ -403,12 +525,33 @@ def render_text(report: Mapping[str, object]) -> str:
     assert isinstance(recurring, list)
     lines.append(
         f"\nunruled recurring merchants (>= {UNRULED_MIN_ROWS} rows, "
-        f"{len(recurring)} merchants)"
+        f"{len(recurring)} new)"
     )
     for item in recurring:
         lines.append(
             f"  n={item['rows']:>3}  ${item['spend']:>9,.2f}  {item['merchant']}  "
             f"({item['category']} / {item['subcategory']})"
+        )
+
+    accepted_rows = report["accepted_unruled"]
+    assert isinstance(accepted_rows, list)
+    lines.append(
+        f"\naccepted unruled merchants ({len(accepted_rows)} allowlisted) -- "
+        "deliberate, excluded from the queue above"
+    )
+    for item in accepted_rows:
+        lines.append(
+            f"  n={item['rows']:>3}  ${item['spend']:>9,.2f}  {item['merchant']}  "
+            f"({item['category']} / {item['subcategory']})  -- {item['reason']}"
+        )
+
+    stale = report["stale_allowlist"]
+    assert isinstance(stale, list)
+    lines.append(f"\nstale allowlist entries ({len(stale)}) -- match no unruled rows")
+    for item in stale:
+        lines.append(
+            f"  {item['merchant']}  ({item['category']} / {item['subcategory']})  "
+            f"-- {item['reason']}"
         )
 
     dead = report["dead_subcategories"]
@@ -441,7 +584,10 @@ def main(argv: Iterable[str] | None = None) -> int:
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    report = load_report(Config(debug=False).postgres_connection_string)
+    report = load_report(
+        Config(debug=False).postgres_connection_string,
+        load_allowlist(ALLOWLIST_PATH),
+    )
     if args.json:
         print(json.dumps(report, indent=2))
     else:
