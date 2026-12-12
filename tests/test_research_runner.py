@@ -6,10 +6,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from db.my_finance import finance_reference_choice
+from db.parents_finance import ParentsFinanceDB
 from services import research_runner as rr
 from services.deterministic_categorization import (
     DeterministicOutcome,
-    resolve_parents_choice,
+    find_named_subcategory_choice,
+    resolve_deterministic_choice,
 )
 from services.research_packets import (
     RESEARCH_EXECUTION_REASONS,
@@ -174,6 +177,8 @@ class TestDiscovery(RunnerTestCase):
             card_type=card_type,
             choices=CHOICES,
             auto_match=auto_match or (lambda merchant: None),
+            reference_choice_factory=finance_reference_choice,
+            statement_choice_factory=None,
         )
 
     def test_unknown_rows_become_targets(self):
@@ -248,6 +253,8 @@ class TestDiscovery(RunnerTestCase):
             card_type="amex",
             choices=CHOICES,
             auto_match=auto_match or (lambda merchant: None),
+            reference_choice_factory=finance_reference_choice,
+            statement_choice_factory=None,
         )
 
     def test_e_transfer_rows_are_held_for_manual_categorization(self):
@@ -785,62 +792,135 @@ class TestPostDiscoveryAuth(RunnerTestCase):
 
 
 PARENTS_CHOICES = [
-    {"category_id": 1, "category_name": "Groceries"},
-    {"category_id": 2, "category_name": "Eating Out"},
-    {"category_id": 3, "category_name": "Cash"},
+    {
+        "category_id": 2,
+        "subcategory_id": 1,
+        "category_name": "Food",
+        "subcategory_name": "Groceries",
+    },
+    {
+        "category_id": 2,
+        "subcategory_id": 2,
+        "category_name": "Food",
+        "subcategory_name": "Eating Out",
+    },
+    {
+        "category_id": 10,
+        "subcategory_id": 3,
+        "category_name": "Misc",
+        "subcategory_name": "Cash",
+    },
 ]
 
 
 class TestParentsDeterministicRules(unittest.TestCase):
-    """The one parents rule order: statement category, then auto-match."""
+    """The parents rule order: statement category, then auto-match."""
 
     def resolve(self, cc_category, auto=None, choices=PARENTS_CHOICES):
-        return resolve_parents_choice(
-            cc_category=cc_category, choices=choices, auto_match=lambda: auto
+        statement_choice = (
+            (lambda: find_named_subcategory_choice(choices, cc_category))
+            if cc_category
+            else None
+        )
+        return resolve_deterministic_choice(
+            choices=choices,
+            reference_choice=lambda: auto,
+            statement_choice=statement_choice,
         )
 
     def test_statement_category_matches_case_and_nbsp_variants(self):
-        resolution = self.resolve("  eating\xa0OUT ", auto="Groceries")
+        resolution = self.resolve("  eating\xa0OUT ", auto=("Food", "Groceries"))
 
         self.assertEqual(resolution.outcome, DeterministicOutcome.MATCHED)
-        self.assertEqual(resolution.choice["category_id"], 2)
+        self.assertEqual(resolution.choice["subcategory_id"], 2)
 
     def test_blank_or_unknown_statement_category_falls_through(self):
         for cc_category in (None, "", "   ", "Airlines"):
             with self.subTest(cc_category=cc_category):
-                resolution = self.resolve(cc_category, auto="groceries")
-                self.assertEqual(resolution.choice["category_id"], 1)
+                resolution = self.resolve(cc_category, auto=("Food", "Groceries"))
+                self.assertEqual(resolution.choice["subcategory_id"], 1)
 
     def test_no_rule_is_no_match(self):
         self.assertEqual(self.resolve(None).outcome, DeterministicOutcome.NO_MATCH)
 
     def test_ambiguous_or_stale_mappings_are_invalid(self):
-        duplicated = [*PARENTS_CHOICES, {"category_id": 9, "category_name": "CASH"}]
+        duplicated = [
+            *PARENTS_CHOICES,
+            {
+                "category_id": 9,
+                "subcategory_id": 9,
+                "category_name": "Other",
+                "subcategory_name": "CASH",
+            },
+        ]
 
         def raising():
             raise ValueError("two substring rules")
 
         for resolution in (
             self.resolve("Cash", choices=duplicated),
-            self.resolve(None, auto="Cash", choices=duplicated),
-            self.resolve(None, auto="Removed Category"),
-            resolve_parents_choice(
-                cc_category=None, choices=PARENTS_CHOICES, auto_match=raising
+            self.resolve(None, auto=("Misc", "Removed"), choices=duplicated),
+            self.resolve(None, auto=("Removed", "Category")),
+            resolve_deterministic_choice(
+                choices=PARENTS_CHOICES,
+                reference_choice=raising,
             ),
         ):
             self.assertEqual(resolution.outcome, DeterministicOutcome.INVALID_MAPPING)
 
 
+PARENTS_POLICY = object.__new__(ParentsFinanceDB)
+
+
 class TestParentsTargets(unittest.TestCase):
-    def split(self, merchants, rules=None):
+    def split(self, merchants, rules=None, *, cc_category=None):
         rules = rules or {}
         return split_targets(
-            [{"merchant": m, "cc_category": None, "cost": 10.0} for m in merchants],
+            [
+                {"merchant": m, "cc_category": cc_category, "cost": 10.0}
+                for m in merchants
+            ],
             card_type="td_debit",
             choices=PARENTS_CHOICES,
             auto_match=rules.get,
             database="parents_finance",
+            reference_choice_factory=PARENTS_POLICY.reference_choice,
+            statement_choice_factory=PARENTS_POLICY.statement_choice,
         )
+
+    def test_finance_card_rules_do_not_reroute_parents_rows(self):
+        # A round Metro/Longo's amount is a finance gift-card rule. Parents must
+        # still consult its own merchant table instead of that rule.
+        calls = []
+
+        def auto_match(merchant):
+            calls.append(merchant)
+            return ("Food", "Groceries")
+
+        targets, held = split_targets(
+            [
+                {
+                    "merchant": "LONGO'S # 5 SAMPLEVILLE",
+                    "cc_category": None,
+                    "cost": 200.0,
+                }
+            ],
+            card_type="amex",
+            choices=PARENTS_CHOICES,
+            auto_match=auto_match,
+            database="parents_finance",
+            reference_choice_factory=PARENTS_POLICY.reference_choice,
+            statement_choice_factory=PARENTS_POLICY.statement_choice,
+        )
+
+        self.assertEqual(targets, ())
+        self.assertEqual(held, ())
+        self.assertEqual(calls, ["LONGO'S # 5 SAMPLEVILLE"])
+
+    def test_statement_category_resolves_before_the_merchant_table(self):
+        targets, held = self.split(["UNKNOWN SHOP"], cc_category="Cash")
+
+        self.assertEqual((targets, held), ((), ()))
 
     def test_unmatched_cheques_cash_and_drafts_are_held(self):
         targets, held = self.split(
@@ -855,7 +935,8 @@ class TestParentsTargets(unittest.TestCase):
 
     def test_a_rule_matched_cash_row_is_neither_target_nor_held(self):
         self.assertEqual(
-            self.split(["TD ATM W/D 004"], {"TD ATM W/D 004": "Cash"}), ((), ())
+            self.split(["TD ATM W/D 004"], {"TD ATM W/D 004": ("Misc", "Cash")}),
+            ((), ()),
         )
 
     def test_markers_inside_an_ordinary_token_are_researched(self):
@@ -875,6 +956,8 @@ class TestParentsTargets(unittest.TestCase):
                 choices=PARENTS_CHOICES,
                 auto_match=lambda merchant: None,
                 database="other",
+                reference_choice_factory=PARENTS_POLICY.reference_choice,
+                statement_choice_factory=PARENTS_POLICY.statement_choice,
             )
 
 

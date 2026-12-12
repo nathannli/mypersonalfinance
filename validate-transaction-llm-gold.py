@@ -26,8 +26,6 @@ from db.parents_finance import ParentsFinanceDB
 from services.deterministic_categorization import (
     DeterministicOutcome,
     DeterministicResolution,
-    resolve_deterministic_choice,
-    resolve_parents_choice,
 )
 from services.enriched_categorization import resolve_approved_packet
 from services.gold_validator import (
@@ -131,38 +129,40 @@ def _run_enriched(
         # auto_match count too.
         rule_spellings = defaultdict(set)
         if parents:
-            for (merchant,) in database.select("SELECT merchant_name FROM auto_match"):
+            for (merchant,) in database.select(
+                "SELECT merchant_name FROM merchant_name_auto_match"
+            ):
                 rule_spellings[normalize_context_text(merchant)].add(merchant)
 
         def resolve_parents_rule(case):
+            """Ask the parents database's own rules about the observed spelling.
+
+            Only the spelling recovery lives here. The statement-category and
+            merchant-table rules come from the database class, so this replay
+            cannot drift from the loader.
+            """
             spellings = descriptors.get(
                 (case.merchant, case.amount_minor_units), set()
             ) | rule_spellings.get(case.merchant, set())
-            if len(spellings) == 1:
-                (merchant,) = spellings
-                lookup = partial(database.get_auto_match_category, merchant)
-            else:
-                lookup = partial(
-                    database.get_substring_auto_match_category, case.merchant
-                )
-            return resolve_parents_choice(
+            merchant = next(iter(spellings)) if len(spellings) == 1 else case.merchant
+            return database.resolve_deterministic(
+                choices,
+                merchant=merchant,
+                amount=Decimal(case.amount_minor_units).scaleb(-2),
                 cc_category=case.statement_category,
-                choices=choices,
-                auto_match=lookup,
             )
 
         def resolve_rule(case):
+            """Ask the finance database's own rules, as an amex card does."""
             matches = descriptors.get((case.merchant, case.amount_minor_units), ())
             if case.statement_category is not None or len(matches) != 1:
                 return DeterministicResolution(DeterministicOutcome.NO_MATCH)
             (merchant,) = matches
-            return resolve_deterministic_choice(
-                card_type="amex",
-                cc_category=None,
-                choices=choices,
+            return database.resolve_deterministic(
+                choices,
                 merchant=merchant,
                 amount=Decimal(case.amount_minor_units).scaleb(-2),
-                auto_match=lambda: database.get_auto_match_category(merchant),
+                card_type="amex",
             )
 
         completed = [0, 0, 0]

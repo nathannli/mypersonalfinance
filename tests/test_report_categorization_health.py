@@ -28,7 +28,7 @@ TAXONOMY = [
     TaxonomyEntry(1, "Food", "Grocery"),
     TaxonomyEntry(2, "Food", "Eating Out"),
     TaxonomyEntry(3, "Commuting", "Rides"),
-    TaxonomyEntry(4, "Misc", "Misc"),
+    TaxonomyEntry(4, "Misc", "Other"),
     TaxonomyEntry(5, "Shopping", "Misc"),
     TaxonomyEntry(6, "Shopping", "Electronics"),
     TaxonomyEntry(7, "Full Reimburse", "Full Reimburse"),
@@ -167,9 +167,10 @@ class TestReportSections(unittest.TestCase):
             (item["category"], item["subcategory"])
             for item in report["dead_subcategories"]
         }
-        # Eating Out, Rides, Misc and Shopping/Misc have neither rows nor rules.
+        # Eating Out, Rides, Misc/Other and Shopping/Misc have neither rows
+        # nor rules.
         self.assertIn(("Food", "Eating Out"), dead)
-        self.assertIn(("Misc", "Misc"), dead)
+        self.assertIn(("Misc", "Other"), dead)
         self.assertNotIn(("Shopping", "Electronics"), dead)
         self.assertNotIn(("Food", "Grocery"), dead)
 
@@ -179,8 +180,8 @@ class TestReportSections(unittest.TestCase):
             {},
             [],
             [
-                expense("AMZN MKTP CA", "Misc", "Misc", "25.00"),
-                expense("AMZN MKTP CA", "Misc", "Misc", "25.00"),
+                expense("AMZN MKTP CA", "Misc", "Other", "25.00"),
+                expense("AMZN MKTP CA", "Misc", "Other", "25.00"),
                 expense("LONGO'S", "Shopping", "Misc", "100.00"),
                 expense("FARM BOY", "Food", "Grocery", "40.00"),
             ],
@@ -261,42 +262,42 @@ class TestReportSections(unittest.TestCase):
         self.assertEqual(report["summary"]["overrides"], 0)
 
     def test_dead_subcategory_check_compares_pairs_not_names(self):
-        # `Shopping / Misc` has a row, so a name-only check would mark
-        # `Misc / Misc` dead even though it has neither rows nor rules.
+        # `Entertainment / Other` has a rule, so a name-only check would mark
+        # `Misc / Other` dead even though it has neither rows nor rules.
         taxonomy = [
-            TaxonomyEntry(1, "Misc", "Misc"),
-            TaxonomyEntry(2, "Shopping", "Misc"),
+            TaxonomyEntry(1, "Misc", "Other"),
+            TaxonomyEntry(2, "Entertainment", "Other"),
             TaxonomyEntry(3, "Food", "Grocery"),
         ]
         report = build_report(
             taxonomy,
             {},
-            [Rule("market", "Shopping", "Misc")],
-            [expense("MARKET", "Shopping", "Misc", "10.00")],
+            [Rule("market", "Entertainment", "Other")],
+            [expense("MARKET", "Food", "Grocery", "10.00")],
         )
 
         dead = {
             (item["category"], item["subcategory"])
             for item in report["dead_subcategories"]
         }
-        self.assertIn(("Misc", "Misc"), dead)
-        self.assertNotIn(("Shopping", "Misc"), dead)
+        self.assertIn(("Misc", "Other"), dead)
+        self.assertNotIn(("Entertainment", "Other"), dead)
 
     def test_live_pair_with_expenses_is_not_dead_even_if_names_are_shared(self):
         taxonomy = [
-            TaxonomyEntry(1, "Misc", "Misc"),
-            TaxonomyEntry(2, "Shopping", "Misc"),
+            TaxonomyEntry(1, "Misc", "Other"),
+            TaxonomyEntry(2, "Entertainment", "Other"),
         ]
         report = build_report(
-            taxonomy, {}, [], [expense("SHOP", "Shopping", "Misc", "10.00")]
+            taxonomy, {}, [], [expense("SHOW", "Entertainment", "Other", "10.00")]
         )
 
         dead = {
             (item["category"], item["subcategory"])
             for item in report["dead_subcategories"]
         }
-        self.assertNotIn(("Shopping", "Misc"), dead)
-        self.assertIn(("Misc", "Misc"), dead)
+        self.assertNotIn(("Entertainment", "Other"), dead)
+        self.assertIn(("Misc", "Other"), dead)
 
     def test_agreement_rate_counts_matched_rows_only(self):
         report = build_report(

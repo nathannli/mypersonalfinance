@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from db.parents_finance import ParentsFinanceDB
 from services.gold_validator import (
     EnrichedPassResult,
     EnrichedValidationResult,
@@ -316,8 +317,18 @@ class TestModelSelection(RunnerTestCase):
 
 
 PARENTS_CHOICES = [
-    {"category_id": 1, "category_name": "Groceries"},
-    {"category_id": 2, "category_name": "Cash"},
+    {
+        "category_id": 2,
+        "subcategory_id": 1,
+        "category_name": "Food",
+        "subcategory_name": "Groceries",
+    },
+    {
+        "category_id": 10,
+        "subcategory_id": 2,
+        "category_name": "Misc",
+        "subcategory_name": "Cash",
+    },
 ]
 
 
@@ -375,8 +386,12 @@ def parents_case(merchant, choice_id, statement_category=None):
     )
 
 
-class ParentsReplayDB:
-    """Rules are keyed by the exact raw spelling, as in the live table."""
+class ParentsReplayDB(ParentsFinanceDB):
+    """Rules are keyed by the exact raw spelling, as in the live table.
+
+    It inherits the database's own statement and reference rules, so the replay
+    exercises the production resolution path rather than a copy of it.
+    """
 
     expenses: list = []
     exact: dict = {}
@@ -394,14 +409,12 @@ class ParentsReplayDB:
         return [(merchant, Decimal("10.00")) for merchant in self.expenses]
 
     def get_auto_match_category(self, merchant):
-        return self.exact.get(merchant) or self.get_substring_auto_match_category(
-            merchant
-        )
-
-    def get_substring_auto_match_category(self, merchant):
+        exact = self.exact.get(merchant)
+        if exact is not None:
+            return exact
         matches = [
-            category
-            for pattern, category in self.substrings.items()
+            pair
+            for pattern, pair in self.substrings.items()
             if pattern in merchant.lower()
         ]
         if len(matches) > 1:
@@ -487,7 +500,7 @@ class TestParentsEnrichedValidation(unittest.TestCase):
         code, output, calls, _ = self.run_main(
             parents_case("td atm w/d 004", 2),
             expenses=["TD ATM W/D 004"],
-            exact={"TD ATM W/D 004": "Cash"},
+            exact={"TD ATM W/D 004": ("Misc", "Cash")},
         )
 
         self.assertIn("deterministic:2 ok", output)
@@ -508,8 +521,8 @@ class TestParentsEnrichedValidation(unittest.TestCase):
         _, output, calls, _ = self.run_main(
             case,
             expenses=["ACME WIDGETS", "Acme  Widgets"],
-            exact={"ACME WIDGETS": "Groceries"},
-            substrings={"acme": "Cash"},
+            exact={"ACME WIDGETS": ("Food", "Groceries")},
+            substrings={"acme": ("Misc", "Cash")},
         )
 
         self.assertIn("deterministic:2 ok", output)
@@ -517,7 +530,8 @@ class TestParentsEnrichedValidation(unittest.TestCase):
 
     def test_a_rule_spelling_is_recovered_from_auto_match(self):
         _, output, calls, _ = self.run_main(
-            parents_case("acme widgets", 1), exact={"ACME WIDGETS": "Groceries"}
+            parents_case("acme widgets", 1),
+            exact={"ACME WIDGETS": ("Food", "Groceries")},
         )
 
         self.assertIn("deterministic:1 ok", output)
@@ -525,7 +539,8 @@ class TestParentsEnrichedValidation(unittest.TestCase):
 
     def test_invalid_mapping_fails_the_pass(self):
         code, output, calls, written = self.run_main(
-            parents_case("acme widgets", 1), substrings={"acme": "Removed"}
+            parents_case("acme widgets", 1),
+            substrings={"acme": ("Removed", "Gone")},
         )
 
         self.assertEqual(code, 1)

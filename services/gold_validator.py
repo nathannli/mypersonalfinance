@@ -259,10 +259,7 @@ def run_enriched_pass(
         if resolve_rule is not None:
             rule = resolve_rule(case)
             if rule.outcome != DeterministicOutcome.NO_MATCH:
-                id_field = (
-                    "subcategory_id" if case.database == "finance" else "category_id"
-                )
-                choice_id = rule.choice[id_field] if rule.choice else None
+                choice_id = rule.choice["subcategory_id"] if rule.choice else None
                 checked = EnrichedCaseResult(
                     case.fingerprint,
                     choice_id is not None
@@ -429,16 +426,11 @@ def _atomic_write_text(path: Path, payload: str) -> None:
             os.close(directory)
 
 
-def write_approval_record(
-    database: str,
-    base_url: str,
-    model: str,
-    choices: Iterable[Mapping[str, object]],
-    cases: Sequence[GoldCase],
-    validation: ValidationResult,
-    approval_path: Path | None = None,
-) -> Path:
-    """Persist approval for one database after three fresh passing runs."""
+def _approval_document(
+    validation: ValidationResult | EnrichedValidationResult,
+    approval_path: Path | None,
+) -> tuple[Path, dict]:
+    """Resolve the record path and read the document every entry merges into."""
     if not validation.approved:
         raise ApprovalError(
             "approval requires three consecutive fully passing validation runs"
@@ -453,6 +445,20 @@ def write_approval_record(
             raise ApprovalError("existing approval record could not be read") from exc
         if isinstance(existing, Mapping):
             document = dict(existing)
+    return path, document
+
+
+def write_approval_record(
+    database: str,
+    base_url: str,
+    model: str,
+    choices: Iterable[Mapping[str, object]],
+    cases: Sequence[GoldCase],
+    validation: ValidationResult,
+    approval_path: Path | None = None,
+) -> Path:
+    """Persist approval for one database after three fresh passing runs."""
+    path, document = _approval_document(validation, approval_path)
 
     record = build_fingerprints(database, base_url, model, choices, cases)
     record["passes"] = len(validation.passes)
@@ -477,20 +483,7 @@ def write_enriched_approval_record(
     Writes only this database's enriched keys: every other entry in the same
     document is preserved exactly. ``finance`` also keeps its bare key.
     """
-    if not validation.approved:
-        raise ApprovalError(
-            "approval requires three consecutive fully passing validation runs"
-        )
-
-    path = approval_path or private_approval_path()
-    document: dict = {}
-    if path.exists():
-        try:
-            existing = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ApprovalError("existing approval record could not be read") from exc
-        if isinstance(existing, Mapping):
-            document = dict(existing)
+    path, document = _approval_document(validation, approval_path)
 
     record = build_enriched_fingerprints(database, base_url, model, choices, cases)
     # A case may authorize model writes only if the model passed it every time.

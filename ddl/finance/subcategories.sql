@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS subcategories (
     id serial NOT NULL,
     name text NOT NULL,
     category_id integer NOT NULL,
-    expense_type_id integer NOT NULL,
+    expense_type_id integer NOT NULL DEFAULT 1,
     CONSTRAINT subcategories_pkey PRIMARY KEY (id),
     CONSTRAINT subcategories_category_id_fkey FOREIGN KEY (category_id) REFERENCES categories (id),
     CONSTRAINT subcategories_expense_type_id_fkey FOREIGN KEY (expense_type_id) REFERENCES expense_type (id)
@@ -26,7 +26,7 @@ INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (15, '
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (16, 'Insurance', 7, 2) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (17, 'Charity', 8, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (18, 'Fees', 8, 1) ON CONFLICT DO NOTHING;
-INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (19, 'Misc', 8, 1) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (19, 'Other', 8, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (20, 'Subscriptions', 8, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (21, 'Fitness', 9, 2) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (22, 'Health', 9, 1) ON CONFLICT DO NOTHING;
@@ -38,7 +38,6 @@ INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (27, '
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (28, 'Misc', 10, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (29, 'Office', 10, 1) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (30, 'Travel', 11, 1) ON CONFLICT DO NOTHING;
-INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (31, 'Hydro', 12, 2) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (32, 'Internet', 12, 2) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (33, 'Mobile', 12, 2) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (34, 'China2026', 11, 1) ON CONFLICT DO NOTHING;

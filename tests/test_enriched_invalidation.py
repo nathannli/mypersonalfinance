@@ -50,6 +50,7 @@ from services.transaction_llm_approval import (
     build_enriched_fingerprints,
     build_enriched_write_authorizer,
     build_write_authorizer,
+    enriched_approval_key,
     load_approval_record,
     load_enriched_approval_record,
     load_enriched_gold_cases,
@@ -237,6 +238,19 @@ class TestApprovalNamespaces(EnrichedFixtureCase):
 
         with self.assertRaises(ApprovalError) as raised:
             load_enriched_approval_record(self.approval_path)
+
+        self.assertIn(ENRICHED_APPROVAL_KEY, str(raised.exception))
+
+    def test_a_corrupt_per_model_record_never_falls_back_to_the_bare_key(self):
+        self.store_all()
+        self.write_approval(self.load_cases())
+        document = json.loads(self.approval_path.read_text(encoding="utf-8"))
+        per_model = enriched_approval_key(BASE_URL, MODEL)
+        document[per_model] = "corrupt"
+        self.approval_path.write_text(json.dumps(document), encoding="utf-8")
+
+        with self.assertRaises(ApprovalError) as raised:
+            load_enriched_approval_record(self.approval_path, key=per_model)
 
         self.assertIn(ENRICHED_APPROVAL_KEY, str(raised.exception))
 

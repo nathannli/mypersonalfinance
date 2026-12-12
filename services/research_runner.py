@@ -11,12 +11,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 
 from services.deterministic_categorization import (
     DeterministicOutcome,
     resolve_deterministic_choice,
-    resolve_parents_choice,
 )
 from services.manual_etransfers import (
     MANUAL_CONTEXT_PREFIXES as MANUAL_CONTEXT_PREFIXES,
@@ -151,6 +151,14 @@ def split_targets(
     choices: Sequence[Mapping[str, object]],
     auto_match: Callable[[str], object],
     database: str = "finance",
+    reference_choice_factory: Callable[..., tuple[str, str] | None],
+    statement_choice_factory: (
+        Callable[
+            [Sequence[Mapping[str, object]], str],
+            Callable[[], Mapping[str, object] | None] | None,
+        ]
+        | None
+    ) = None,
 ) -> tuple[tuple[ResearchTarget, ...], tuple[str, ...]]:
     """``(research targets, held-for-manual merchants)`` (V2, V4, V45).
 
@@ -172,19 +180,24 @@ def split_targets(
             continue
         cc_category = _optional_text(row.get("cc_category"))
         lookup = lambda merchant=merchant: auto_match(merchant)  # noqa: E731
-        if database == "parents_finance":
-            resolution = resolve_parents_choice(
-                cc_category=cc_category, choices=choices, auto_match=lookup
-            )
-        else:
-            resolution = resolve_deterministic_choice(
-                card_type=card_type,
-                cc_category=cc_category,
-                choices=choices,
-                auto_match=lookup,
-                merchant=merchant,
-                amount=row.get("cost"),
-            )
+        statement_choice = (
+            partial(statement_choice_factory, choices, cc_category)
+            if statement_choice_factory is not None and cc_category
+            else None
+        )
+        reference_choice = partial(
+            reference_choice_factory,
+            card_type=card_type,
+            cc_category=cc_category,
+            merchant=merchant,
+            amount=row.get("cost"),
+            auto_match=lookup,
+        )
+        resolution = resolve_deterministic_choice(
+            choices=choices,
+            reference_choice=reference_choice,
+            statement_choice=statement_choice,
+        )
         if resolution.outcome is not DeterministicOutcome.NO_MATCH:
             continue
         normalized = normalize_context_text(merchant)
@@ -206,6 +219,14 @@ def discover_targets(
     choices: Sequence[Mapping[str, object]],
     auto_match: Callable[[str], object],
     database: str = "finance",
+    reference_choice_factory: Callable[..., tuple[str, str] | None],
+    statement_choice_factory: (
+        Callable[
+            [Sequence[Mapping[str, object]], str],
+            Callable[[], Mapping[str, object] | None] | None,
+        ]
+        | None
+    ) = None,
 ) -> tuple[ResearchTarget, ...]:
     """The deduplicated merchants this run should research (V2, V4, V45)."""
 
@@ -215,6 +236,8 @@ def discover_targets(
         choices=choices,
         auto_match=auto_match,
         database=database,
+        reference_choice_factory=reference_choice_factory,
+        statement_choice_factory=statement_choice_factory,
     )[0]
 
 

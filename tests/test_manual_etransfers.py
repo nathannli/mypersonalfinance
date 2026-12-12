@@ -57,7 +57,7 @@ class FakeDatabase:
     def check_if_expense_exists(self, day, merchant, cost):
         return (day, merchant, cost) in self.existing
 
-    def insert_manual_etransfer(self, day, merchant, cost, choice_id):
+    def insert_manual_transfer(self, day, merchant, cost, choice_id):
         if choice_id not in {11, 22}:
             raise ValueError("Unknown subcategory_id")
         if self.check_if_expense_exists(day, merchant, cost):
@@ -235,8 +235,18 @@ class TestManualTransferCLI(unittest.TestCase):
 
 
 PARENTS_CHOICES = [
-    {"category_id": 1, "category_name": "Groceries"},
-    {"category_id": 2, "category_name": "Cash"},
+    {
+        "category_id": 2,
+        "subcategory_id": 4,
+        "category_name": "Food",
+        "subcategory_name": "Food",
+    },
+    {
+        "category_id": 10,
+        "subcategory_id": 23,
+        "category_name": "Misc",
+        "subcategory_name": "Misc - Cash Payment",
+    },
 ]
 
 
@@ -264,22 +274,28 @@ class TestParentsManualInsert(unittest.TestCase):
     def test_inserts_one_expense_and_no_rule(self):
         database = FakeParentsDB()
 
-        outcome = database.insert_manual_transfer(self.day, "CHQ#1", 20, 2)
-        repeat = database.insert_manual_transfer(self.day, "CHQ#1", 20, 2)
+        outcome = database.insert_manual_transfer(self.day, "CHQ#1", 20, 23)
+        repeat = database.insert_manual_transfer(self.day, "CHQ#1", 20, 23)
 
         self.assertEqual(outcome.status, TransactionStatus.INSERTED)
         self.assertEqual(outcome.resolution, Resolution.MANUAL)
         self.assertEqual(repeat.status, TransactionStatus.DUPLICATE)
         ((query, args),) = database.inserts
         self.assertIn("insert into expenses", query)
-        self.assertEqual(args, (self.day, "CHQ#1", 20, 2))
+        self.assertEqual(args, (self.day, "CHQ#1", 20, 10, 23))
 
-    def test_refuses_unheld_rows_and_unknown_categories(self):
+    def test_refuses_unheld_rows_and_unknown_subcategories(self):
         database = FakeParentsDB()
-        for merchant, category_id in (("SHOP", 1), ("CHQ#1", 99), ("CHQ#1", True)):
-            with self.subTest(merchant=merchant, category_id=category_id):
+        for merchant, subcategory_id in (
+            ("SHOP", 4),
+            ("CHQ#1", 99),
+            ("CHQ#1", True),
+        ):
+            with self.subTest(merchant=merchant, subcategory_id=subcategory_id):
                 with self.assertRaises(ValueError):
-                    database.insert_manual_transfer(self.day, merchant, 20, category_id)
+                    database.insert_manual_transfer(
+                        self.day, merchant, 20, subcategory_id
+                    )
         self.assertEqual(database.inserts, [])
 
 
@@ -307,40 +323,32 @@ class TestParentsManualCLI(unittest.TestCase):
             )
         return code, output.getvalue()
 
-    def test_list_then_save_one_by_category(self):
+    def test_list_then_save_one_by_subcategory(self):
         code, output = self.run_cli(["--list"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(output)["choices"], PARENTS_CHOICES)
         self.assertEqual(self.db.inserts, [])
 
         code, output = self.run_cli(
-            ["--transaction", self.transfers[0].transaction_id, "--category", "1"]
+            ["--transaction", self.transfers[0].transaction_id, "--subcategory", "4"]
         )
 
         self.assertEqual((code, json.loads(output)["status"]), (0, "inserted"))
         self.assertEqual(len(self.db.inserts), 1)
 
-    def test_interactive_asks_for_category_ids(self):
-        code, output = self.run_cli([], answers=["99", "2", "s"])
+    def test_interactive_asks_for_subcategory_ids(self):
+        code, output = self.run_cli([], answers=["99", "4", "s"])
 
         self.assertEqual(code, 0)
-        self.assertIn("2: Cash", output)
-        self.assertIn("Unknown category ID", output)
-        self.assertEqual([args[-1] for _, args in self.db.inserts], [2])
+        self.assertIn("4: Food / Food", output)
+        self.assertIn("Unknown subcategory ID", output)
+        self.assertEqual([args[-1] for _, args in self.db.inserts], [4])
 
-    def test_each_database_accepts_only_its_own_choice_flag(self):
+    def test_category_flag_is_gone_for_both_databases(self):
         for argv in (
-            [
-                "--database",
-                "parents_finance",
-                "--transaction",
-                "a",
-                "--subcategory",
-                "1",
-            ],
-            ["--database", "parents_finance", "--list", "--subcategory", "1"],
             ["--transaction", "a", "--category", "1"],
             ["--list", "--category", "1"],
+            ["--database", "parents_finance", "--list", "--category", "1"],
         ):
             with (
                 self.subTest(argv=argv),

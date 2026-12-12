@@ -73,6 +73,12 @@ class FakeDB:
     def get_auto_match_category(self, merchant: str):
         return self.auto_match.get(merchant)
 
+    def reference_choice(self, *, card_type, cc_category, merchant, amount, auto_match):
+        return auto_match()
+
+    def statement_choice(self, choices, cc_category):
+        return None
+
 
 class FakeClient:
     """Records every TinyFish request; fails only where a test asks."""
@@ -500,10 +506,23 @@ class TestParentsResearchCli(ResearchCliTestCase):
 
 class ParentsFakeDB:
     def get_categorization_choices(self):
-        return [{"category_id": 1, "category_name": "Groceries"}]
+        return [
+            {
+                "category_id": 2,
+                "subcategory_id": 1,
+                "category_name": "Food",
+                "subcategory_name": "Groceries",
+            }
+        ]
 
     def get_auto_match_category(self, merchant: str):
-        return "Groceries" if merchant == "Known Shop" else None
+        return ("Food", "Groceries") if merchant == "Known Shop" else None
+
+    def reference_choice(self, *, card_type, cc_category, merchant, amount, auto_match):
+        return auto_match()
+
+    def statement_choice(self, choices, cc_category):
+        return None
 
 
 class TestParentsReviewCli(ReviewCliTestCase):
@@ -791,12 +810,12 @@ class TestReviewSuggestionsSurface(ReviewCliTestCase):
             root=self.root,
         )
 
-    def test_parents_proposal_renders_without_a_subcategory_line(self):
+    def test_parents_proposal_renders_its_subcategory(self):
         self.packets.record_suggestion(
             self.packets.CategorySuggestion(
                 normalized_merchant="parents shop",
-                category_name="Hobbies",
-                subcategory_name=None,
+                category_name="Home",
+                subcategory_name="Repairs & Renovations",
                 rationale="Scale models.",
                 evidence_urls=(SEARCH_URL,),
                 research_packet_sha256=self.packet.packet_sha256,
@@ -810,8 +829,8 @@ class TestReviewSuggestionsSurface(ReviewCliTestCase):
         )
 
         self.assertEqual(code, 0)
-        self.assertIn("category   : Hobbies", output)
-        self.assertNotIn("subcategory:", output)
+        self.assertIn("category   : Home", output)
+        self.assertIn("subcategory: Repairs & Renovations", output)
 
     def test_empty_artifact_reports_nothing_recorded(self):
         code, output = self.run_cli(review_cli, ["--suggestions"])

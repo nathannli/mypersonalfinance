@@ -12,24 +12,30 @@ import random
 import re
 import unittest
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from unittest import mock
 
 from utils.repo_paths import repo_root
 
-from services import deterministic_categorization as dc
-from services.deterministic_categorization import (
+from db import my_finance
+from db.my_finance import (
     ROGERS_CARD_TYPE,
     SIMPLII_VISA_CARD_TYPE,
+    finance_reference_choice,
+    resolve_statement_reference,
+)
+from services import deterministic_categorization as dc
+from services.deterministic_categorization import (
     DeterministicOutcome,
     DeterministicResolution,
     find_exact_auto_match,
     find_reference_choice,
     find_substring_auto_match,
     resolve_deterministic_choice,
-    resolve_statement_reference,
     substring_rule_matches,
 )
+from services.gift_cards import is_gift_card_purchase
 
 CHOICES = [
     {
@@ -53,7 +59,7 @@ CHOICES = [
     {
         "subcategory_id": 19,
         "category_id": 9,
-        "subcategory_name": "Misc",
+        "subcategory_name": "Other",
         "category_name": "Misc",
     },
     {
@@ -243,7 +249,7 @@ class TestSubstringQueryIsOrdered(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        source = (Path(repo_root()) / "db" / "my_finance.py").read_text(
+        source = (Path(repo_root()) / "db" / "finance_base.py").read_text(
             encoding="utf-8"
         )
         cls.queries = [
@@ -289,10 +295,7 @@ SEED_ROW_RE = re.compile(
     re.IGNORECASE,
 )
 PARENTS_CATEGORIES_INSERT_RE = re.compile(
-    r"VALUES \((\d+), '((?:[^']|'')*)', (\d+)\)", re.IGNORECASE
-)
-PARENTS_SEED_ROW_RE = re.compile(
-    r"VALUES \((\d+), '((?:[^']|'')*)', '((?:[^']|'')*)'\)", re.IGNORECASE
+    r"VALUES \((\d+), '((?:[^']|'')*)'\)", re.IGNORECASE
 )
 
 # `finance.substring_auto_match` id 78 named ('Shopping', 'Hygiene'), but
@@ -303,15 +306,9 @@ PARENTS_SEED_ROW_RE = re.compile(
 # See `test_the_repaired_row_names_the_pair_the_rest_of_the_table_asserts`.
 T10_REPAIRED_SUBSTRING_ROW_ID = 78
 
-# T24 repaired this set, so it is now empty and the check below asserts it
-# stays empty. It was once five rows naming `Grocery` or `Interest`, neither a
-# live `parents_finance` category, plus a `PROMO INTEREST` duplicate that made
-# `get_auto_match_category` raise. Recorded here so the regression is
-# recognisable rather than merely forbidden.
-T24_REPAIRED_PARENT_CATEGORIES = {
-    "Grocery": (1,),
-    "Interest": (51, 147, 149, 150),
-}
+# T24 repaired five one-level parents rules that named `Grocery` or
+# `Interest`, neither a live category, plus a duplicate that made the lookup
+# raise. The pair check below now asserts their absence directly.
 
 
 def _unquote(value: str) -> str:
@@ -348,15 +345,26 @@ def finance_choices() -> list[dict[str, object]]:
     ]
 
 
-def parents_choices() -> dict[str, str]:
-    """`parents_finance` category id -> name, from the tracked DDL."""
-    path = Path(repo_root()) / "ddl" / "parents_finance" / "categories.sql"
-    return {
+def parents_choices() -> list[dict[str, object]]:
+    """The live `parents_finance` choice list, from the tracked taxonomy DDL."""
+    ddl = Path(repo_root()) / "ddl" / "parents_finance"
+    categories = {
         int(cid): _unquote(name)
-        for cid, name, _ in PARENTS_CATEGORIES_INSERT_RE.findall(
-            "\n".join(_insert_lines(path))
+        for cid, name in PARENTS_CATEGORIES_INSERT_RE.findall(
+            "\n".join(_insert_lines(ddl / "categories.sql"))
         )
     }
+    return [
+        {
+            "subcategory_id": int(sid),
+            "category_id": int(cid),
+            "subcategory_name": _unquote(name),
+            "category_name": categories[int(cid)],
+        }
+        for sid, name, cid, _ in SUBCATEGORIES_INSERT_RE.findall(
+            "\n".join(_insert_lines(ddl / "subcategories.sql"))
+        )
+    ]
 
 
 @unittest.skipUnless(
@@ -383,9 +391,9 @@ class TestAutoMatchRowsNameLivePairs(unittest.TestCase):
     def test_the_fixture_parsed_a_real_taxonomy(self) -> None:
         # Guard the vacuous pass. If the regexes stopped matching, the
         # assertions below would pass over an empty list and prove nothing.
-        self.assertEqual(len(self.choices), 41, "expected 41 live subcategories")
+        self.assertEqual(len(self.choices), 40, "expected 40 live subcategories")
         names = {(c["category_name"], c["subcategory_name"]) for c in self.choices}
-        self.assertIn(("Misc", "Misc"), names)
+        self.assertIn(("Misc", "Other"), names)
         self.assertIn(("Shopping", "Misc"), names)
 
     def _unresolved_finance_rows(self) -> list[tuple]:
@@ -474,53 +482,70 @@ class TestAutoMatchRowsNameLivePairs(unittest.TestCase):
         """
         self.assertEqual([], self._unresolved_finance_rows())
 
-    def test_parents_auto_match_rows_name_live_categories(self) -> None:
-        # parents_finance is one level: a rule names a category, not a pair.
-        by_id = parents_choices()
-        self.assertEqual(len(by_id), 22, "expected 22 live parents categories")
-        live = set(by_id.values())
-        rows = PARENTS_SEED_ROW_RE.findall(
-            (self.seed / "parents_finance.auto_match.sql").read_text(encoding="utf-8")
-        )
-        self.assertEqual(len(rows), 210, "expected 210 live parents auto_match rows")
+    def test_parents_auto_match_rows_name_live_pairs(self) -> None:
+        choices = parents_choices()
+        self.assertEqual(len(choices), 28, "expected 28 live parents subcategories")
+        pairs = {(c["category_name"], c["subcategory_name"]) for c in choices}
+        self.assertIn(("Home", "Repairs & Renovations"), pairs)
+        self.assertIn(("Food", "Restaurants & Cafes"), pairs)
+        self.assertIn(("Financial", "Insurance"), pairs)
+
+        exact_path = self.seed / "parents_finance.merchant_name_auto_match.sql"
+        self.assertTrue(exact_path.is_file(), f"missing {exact_path.name}")
+        rows = SEED_ROW_RE.findall(exact_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(rows), 208, "expected 208 live parents exact rules")
+        unresolved = [
+            (
+                int(row_id),
+                _unquote(merchant),
+                _unquote(category),
+                _unquote(subcategory),
+            )
+            for row_id, merchant, category, subcategory in rows
+            if find_reference_choice(
+                choices, (_unquote(category), _unquote(subcategory))
+            )
+            is None
+        ]
         self.assertEqual(
-            {},
-            {
-                category: tuple(
-                    int(row_id)
-                    for row_id, _, name in rows
-                    if _unquote(name) == category
-                )
-                for category in sorted({_unquote(name) for _, _, name in rows} - live)
-            },
-            "a parents rule is naming a non-live category again; T24 removed "
-            f"exactly these, so a reappearance is a regression: {T24_REPAIRED_PARENT_CATEGORIES}",
+            [],
+            unresolved,
+            f"{len(unresolved)} parents exact rule(s) name a non-live pair: "
+            f"{unresolved[:5]}",
         )
 
-        # The duplicate T24 removed. Two exact rows for one merchant is what
-        # made get_auto_match_category raise, and the 2-column UNIQUE permits
-        # it, so nothing else would have caught it.
+        # The duplicate T24 removed. Two exact rows for one merchant made the
+        # lookup raise; UNIQUE(merchant_name) now prevents it at write time.
         seen: dict[str, list[int]] = {}
-        for row_id, merchant, _ in rows:
+        for row_id, merchant, _, _ in rows:
             seen.setdefault(_unquote(merchant), []).append(int(row_id))
         self.assertEqual(
             {},
             {m: ids for m, ids in seen.items() if len(ids) > 1},
-            "a merchant has two exact auto_match rows again; that raises at "
-            "runtime and the 2-column UNIQUE does not prevent it",
+            "a merchant has two exact auto_match rows again",
         )
 
-        substring_rows = PARENTS_SEED_ROW_RE.findall(
-            (self.seed / "parents_finance.substring_auto_match.sql").read_text(
-                encoding="utf-8"
-            )
-        )
+        substring_path = self.seed / "parents_finance.substring_auto_match.sql"
+        self.assertTrue(substring_path.is_file(), f"missing {substring_path.name}")
+        substring_rows = SEED_ROW_RE.findall(substring_path.read_text(encoding="utf-8"))
         self.assertTrue(substring_rows, "parsed no parents substring rows")
-        unknown = sorted({_unquote(name) for _, _, name in substring_rows} - live)
+        unknown = [
+            (
+                int(row_id),
+                _unquote(pattern),
+                _unquote(category),
+                _unquote(subcategory),
+            )
+            for row_id, pattern, category, subcategory in substring_rows
+            if find_reference_choice(
+                choices, (_unquote(category), _unquote(subcategory))
+            )
+            is None
+        ]
         self.assertEqual(
             [],
             unknown,
-            f"parents substring rules naming a non-live category: {unknown}",
+            f"parents substring rules naming a non-live pair: {unknown[:5]}",
         )
 
 
@@ -532,9 +557,9 @@ class TestFindReferenceChoice(unittest.TestCase):
         self.assertIsNone(find_reference_choice(CHOICES, ("Food", "Nonexistent")))
 
     def test_subcategory_name_alone_is_not_enough(self):
-        # 'Misc' exists under both Shopping and Misc, so both names must match.
+        # Both names must match: `Travel / Misc` has no live pair.
         self.assertIs(find_reference_choice(CHOICES, ("Shopping", "Misc")), CHOICES[2])
-        self.assertIs(find_reference_choice(CHOICES, ("Misc", "Misc")), CHOICES[3])
+        self.assertIs(find_reference_choice(CHOICES, ("Misc", "Other")), CHOICES[3])
         self.assertIsNone(find_reference_choice(CHOICES, ("Travel", "Misc")))
 
     def test_duplicate_live_pairs_are_ambiguous(self):
@@ -600,13 +625,33 @@ class TestResolveStatementReference(unittest.TestCase):
         self.assertEqual(lookup.calls, 1)
 
 
+class TestFinanceReferenceChoice(unittest.TestCase):
+    def test_amex_github_nine_dollars_is_coding_ai(self):
+        lookup = CountingLookup(("Food", "Grocery"))
+
+        reference = finance_reference_choice(
+            card_type="amex",
+            cc_category=None,
+            merchant="GITHUB, INC. SAN FRANCISCO",
+            amount=Decimal("9.00"),
+            auto_match=lookup,
+        )
+
+        self.assertEqual(reference, ("Coding", "AI"))
+        self.assertEqual(lookup.calls, 0)
+
+
 class TestResolveDeterministicChoice(unittest.TestCase):
     def resolve(self, *, card_type="amex", cc_category=None, lookup=None):
+        lookup = lookup if lookup is not None else CountingLookup(None)
         return resolve_deterministic_choice(
-            card_type=card_type,
-            cc_category=cc_category,
             choices=CHOICES,
-            auto_match=lookup if lookup is not None else CountingLookup(None),
+            reference_choice=partial(
+                finance_reference_choice,
+                card_type=card_type,
+                cc_category=cc_category,
+                auto_match=lookup,
+            ),
         )
 
     def test_matched_row_carries_the_live_choice(self):
@@ -637,15 +682,18 @@ class TestResolveDeterministicChoice(unittest.TestCase):
     def test_statement_mapper_failure_is_invalid_not_a_no_match(self):
         lookup = CountingLookup(("Food", "Grocery"))
         with mock.patch.object(
-            dc.RogersStatement,
+            my_finance.RogersStatement,
             "auto_match_category",
             side_effect=ValueError("bad reference table"),
         ):
             result = resolve_deterministic_choice(
-                card_type=ROGERS_CARD_TYPE,
-                cc_category="Eating Places and Restaurants",
                 choices=CHOICES,
-                auto_match=lookup,
+                reference_choice=partial(
+                    finance_reference_choice,
+                    card_type=ROGERS_CARD_TYPE,
+                    cc_category="Eating Places and Restaurants",
+                    auto_match=lookup,
+                ),
             )
         self.assertEqual(result.outcome, DeterministicOutcome.INVALID_MAPPING)
 
@@ -690,14 +738,19 @@ class TestGiftCardOverride(unittest.TestCase):
 
     def resolve(self, merchant, amount, lookup=None):
         return resolve_deterministic_choice(
-            card_type="amex",
-            cc_category=None,
             choices=CHOICES,
-            auto_match=(
-                lookup if lookup is not None else CountingLookup(("Food", "Grocery"))
+            reference_choice=partial(
+                finance_reference_choice,
+                card_type="amex",
+                cc_category=None,
+                merchant=merchant,
+                amount=amount,
+                auto_match=(
+                    lookup
+                    if lookup is not None
+                    else CountingLookup(("Food", "Grocery"))
+                ),
             ),
-            merchant=merchant,
-            amount=amount,
         )
 
     def test_round_multiple_at_longo_resolves_to_gift_cards(self):
@@ -707,7 +760,7 @@ class TestGiftCardOverride(unittest.TestCase):
         self.assertEqual(result.choice["subcategory_name"], "Gift Cards")
 
     def test_float_amount_from_a_statement_is_handled(self):
-        self.assertTrue(dc.is_gift_card_purchase("METRO  752", 500.0))
+        self.assertTrue(is_gift_card_purchase("METRO  752", 500.0))
 
     def test_non_multiple_falls_through_to_the_merchant_rule(self):
         lookup = CountingLookup(("Food", "Grocery"))
@@ -722,16 +775,14 @@ class TestGiftCardOverride(unittest.TestCase):
     def test_zero_and_negative_amounts_are_not_gift_cards(self):
         for amount in (Decimal("0.00"), Decimal("-200.00")):
             with self.subTest(amount=amount):
-                self.assertFalse(dc.is_gift_card_purchase("LONGO'S", amount))
+                self.assertFalse(is_gift_card_purchase("LONGO'S", amount))
 
     def test_unparseable_amount_is_not_a_gift_card(self):
-        self.assertFalse(dc.is_gift_card_purchase("LONGO'S", "not an amount"))
+        self.assertFalse(is_gift_card_purchase("LONGO'S", "not an amount"))
 
     def test_only_the_grocery_descriptors_match(self):
-        self.assertTrue(
-            dc.is_gift_card_purchase("METRO  771 NEWMARKET", Decimal("100"))
-        )
-        self.assertFalse(dc.is_gift_card_purchase("METROTOWN MALL", Decimal("100")))
+        self.assertTrue(is_gift_card_purchase("METRO  771 NEWMARKET", Decimal("100")))
+        self.assertFalse(is_gift_card_purchase("METROTOWN MALL", Decimal("100")))
 
 
 class TestModulePurity(unittest.TestCase):

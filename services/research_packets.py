@@ -597,7 +597,9 @@ class CategorySuggestion:
 
     normalized_merchant: str
     category_name: str
-    subcategory_name: str | None  # None: one-level parents_finance proposal
+    # Parseable as None so a legacy or malformed proposal can be rejected;
+    # every stored proposal must name one subcategory.
+    subcategory_name: str | None
     rationale: str
     evidence_urls: tuple[str, ...]
     research_packet_sha256: str
@@ -1141,9 +1143,9 @@ def suggestion_records_path(
     return _store_root(root) / _artifact_names(database)[2]
 
 
-def _fits_database(suggestion: CategorySuggestion, database: str) -> bool:
-    """Only the one-level parents taxonomy leaves the subcategory null."""
-    return (suggestion.subcategory_name is None) == (database == "parents_finance")
+def _fits_database(suggestion: CategorySuggestion) -> bool:
+    """Both taxonomies are two-level, so a proposal names a subcategory."""
+    return suggestion.subcategory_name is not None
 
 
 def load_suggestion_artifact(
@@ -1169,7 +1171,7 @@ def load_suggestion_artifact(
         raise ResearchPacketMalformedError("suggestion artifact must be an object")
     artifact = SuggestionArtifact.from_dict(document)
     if not all(
-        _fits_database(suggestion, database)
+        _fits_database(suggestion)
         for suggestions in artifact.merchants.values()
         for suggestion in suggestions
     ):
@@ -1229,7 +1231,7 @@ def record_suggestion(
         raise ResearchStoreError("suggestion must be a CategorySuggestion")
 
     path = suggestion_records_path(root=root, database=database)
-    if not _fits_database(suggestion, database):
+    if not _fits_database(suggestion):
         raise ResearchStoreError(f"suggestion does not fit the {database} taxonomy")
     with research_writer_lock(root=root):
         artifact = load_suggestion_artifact(root=root, database=database)

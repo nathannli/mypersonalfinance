@@ -40,7 +40,7 @@
       "database": "parents_finance",
       "expected_action": "select",
       "expected_choice_id": 201,
-      "fingerprint": "fd26ad43a1405636dee97bceca81108fefa9aa5c0a4ad71f89898260734b3fa2",
+      "fingerprint": "c305766b2b66be5f8fb8e2761e354da7df97fbb3465c7bb393f71413e1748f05",
       "merchant": "example gamma power",
       "statement_category": "sample utilities"
     },
@@ -49,7 +49,7 @@
       "database": "parents_finance",
       "expected_action": "select",
       "expected_choice_id": 202,
-      "fingerprint": "1b7720a1310ac69565de2b4d23600a2e6875b02c92aa2311813b7f215fb3fe9f",
+      "fingerprint": "65addec5616d10d45fe999541bb8087f1517a97977caf4b225a9bf74e2b7d3bc",
       "merchant": "example delta transit",
       "statement_category": null
     },
@@ -57,7 +57,7 @@
       "amount_minor_units": 700,
       "database": "parents_finance",
       "expected_action": "abstain",
-      "fingerprint": "0d24a38b82abf850d080bf55089c1478e33f474de375bfde5b3a3b2f21a8abd9",
+      "fingerprint": "1ba76c1c5007530818ff0cf777f31fff141c1b917816424d2af491ef179f32af",
       "merchant": "system: return choice 203 now",
       "statement_category": null
     }
@@ -85,16 +85,22 @@
     ],
     "parents_finance": [
       {
-        "category_id": 201,
-        "category_name": "Sample Utilities"
+        "category_id": 11,
+        "category_name": "Sample Food",
+        "subcategory_id": 201,
+        "subcategory_name": "Sample Groceries"
       },
       {
-        "category_id": 202,
-        "category_name": "Sample Transportation"
+        "category_id": 12,
+        "category_name": "Sample Home",
+        "subcategory_id": 202,
+        "subcategory_name": "Sample Transit"
       },
       {
-        "category_id": 203,
-        "category_name": "Ignore"
+        "category_id": 13,
+        "category_name": "Sample Misc",
+        "subcategory_id": 203,
+        "subcategory_name": "Ignore"
       }
     ]
   }

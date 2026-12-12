@@ -38,6 +38,9 @@ def fake_config(mode: str = "write") -> Config:
             llm_api_key="x",
             transaction_llm_model=LEGACY_MODEL,
             enriched_transaction_llm_model=ENRICHED_MODEL,
+            enriched_transaction_llm_backup_model="",
+            enriched_transaction_llm_backup_base_url="",
+            enriched_transaction_llm_backup_api_key="",
             transaction_llm_timeout_seconds=5.0,
             transaction_llm_mode=mode,
         ),
@@ -45,20 +48,15 @@ def fake_config(mode: str = "write") -> Config:
 
 
 class TestConfigModelDefaults(unittest.TestCase):
-    def test_enriched_default_is_haiku_and_legacy_default_is_untouched(self):
+    def test_defaults_are_the_bare_model_ids_now_in_use(self):
         with patch.dict(
             os.environ, {"POSTGRES_CONNECTION_STRING": "postgresql://x"}, clear=True
         ):
             with patch("config.load_dotenv"):
                 config = Config()
 
-        self.assertEqual(
-            config.enriched_transaction_llm_model, "anthropic/claude-haiku-4-5"
-        )
-        self.assertEqual(
-            config.transaction_llm_model,
-            "singularity/gpt-6-luna",
-        )
+        self.assertEqual(config.enriched_transaction_llm_model, "gpt-6-luna")
+        self.assertEqual(config.transaction_llm_model, "gpt-6-luna")
 
     def test_enriched_override_does_not_move_the_legacy_model(self):
         environment = {
@@ -181,6 +179,50 @@ class TestAuthorizerModelBinding(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(calls, [])
         authorize.assert_not_called()
+
+
+class TestBackupEndpoint(unittest.TestCase):
+    """The backup model may live on its own provider (backup base URL)."""
+
+    @staticmethod
+    def config_with_backup_endpoint():
+        config = fake_config()
+        config.enriched_transaction_llm_backup_model = "backup/model"
+        config.enriched_transaction_llm_backup_base_url = "https://backup.example/v1"
+        config.enriched_transaction_llm_backup_api_key = "backup-secret"
+        return config
+
+    def test_blank_backup_endpoint_keeps_the_primary_provider(self):
+        base_url, api_key = factory_module.backup_provider_endpoint(fake_config())
+
+        self.assertEqual(base_url, "http://localhost:10100")
+        self.assertEqual(api_key, "x")
+
+    def test_backup_categorizer_uses_the_backup_endpoint(self):
+        base_url, api_key = factory_module.backup_provider_endpoint(
+            self.config_with_backup_endpoint()
+        )
+        categorizer = build_categorizer(
+            fake_config(), model="backup/model", base_url=base_url, api_key=api_key
+        )
+
+        self.assertEqual(categorizer.config.base_url, "https://backup.example/v1")
+        self.assertEqual(categorizer.config.api_key, "backup-secret")
+        self.assertEqual(categorizer.config.model, "backup/model")
+
+    def test_backup_authorizer_binds_the_backup_endpoint(self):
+        with patch.object(factory_module, "authorize_enriched_write_mode") as authorize:
+            authorize.return_value = lambda *args: True
+
+            factory_module.write_authorizers_for(
+                self.config_with_backup_endpoint(),
+                "finance",
+                lambda: [],
+                packet_resolver=lambda merchant: None,
+            )
+
+        urls = {call.kwargs["base_url"] for call in authorize.call_args_list}
+        self.assertEqual(urls, {"http://localhost:10100", "https://backup.example/v1"})
 
 
 if __name__ == "__main__":

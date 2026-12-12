@@ -31,8 +31,18 @@ FINANCE_CHOICES = [
 ]
 
 PARENTS_CHOICES = [
-    {"category_id": 9, "category_name": "Food"},
-    {"category_id": 3, "category_name": "Entertainment"},
+    {
+        "subcategory_id": 4,
+        "category_id": 2,
+        "subcategory_name": "Food",
+        "category_name": "Food",
+    },
+    {
+        "subcategory_id": 9,
+        "category_id": 7,
+        "subcategory_name": "Insurance",
+        "category_name": "Financial",
+    },
 ]
 
 
@@ -117,24 +127,30 @@ class TestTransactionCategorization(unittest.TestCase):
             },
         )
 
-    def test_parents_choices_are_canonical_and_sorted_by_category_id(self):
-        choices = canonicalize_choices("parents_finance", PARENTS_CHOICES)
+    def test_parents_choices_are_canonical_and_sorted_by_subcategory_id(self):
+        choices = canonicalize_choices("parents_finance", reversed(PARENTS_CHOICES))
 
-        self.assertEqual([choice["category_id"] for choice in choices], [3, 9])
+        self.assertEqual([choice["subcategory_id"] for choice in choices], [4, 9])
+        self.assertEqual(
+            choices[0],
+            {
+                "category_id": 2,
+                "category_name": "Food",
+                "subcategory_id": 4,
+                "subcategory_name": "Food",
+            },
+        )
 
     def test_choice_ids_reject_bool_duplicates_and_wrong_database_shape(self):
         with self.assertRaisesRegex(ValueError, "integer"):
             canonicalize_choices(
                 "parents_finance",
-                [{"category_id": True, "category_name": "Food"}],
+                [{**PARENTS_CHOICES[0], "subcategory_id": True}],
             )
         with self.assertRaisesRegex(ValueError, "unique"):
             canonicalize_choices(
                 "parents_finance",
-                [
-                    {"category_id": 1, "category_name": "Food"},
-                    {"category_id": 1, "category_name": "Travel"},
-                ],
+                [PARENTS_CHOICES[0], {**PARENTS_CHOICES[1], "subcategory_id": 4}],
             )
         with self.assertRaisesRegex(ValueError, "invalid fields"):
             canonicalize_choices(

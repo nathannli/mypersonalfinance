@@ -171,9 +171,9 @@ class EnrichedGoldCase:
 
     Every enriched case binds an exact research packet hash plus that packet's
     schema and query versions (V30). A case with no packet identity is a
-    pre-packet case and is rejected rather than reused (V46). `parents_finance`
-    cases leave the subcategory and parent category null: its taxonomy is one
-    level.
+    pre-packet case and is rejected rather than reused (V46). A suggestion
+    case names a subcategory under its parent category; `parents_finance` is
+    two-level now, exactly like `finance`.
     """
 
     database: str
@@ -233,9 +233,9 @@ class EnrichedGoldCase:
             self.expected_category_name or ""
         ):
             return False
-        if normalize_context_text(
-            decision.subcategory_name or ""
-        ) != normalize_context_text(self.expected_subcategory_name or ""):
+        if normalize_context_text(decision.subcategory_name) != normalize_context_text(
+            self.expected_subcategory_name or ""
+        ):
             return False
         # Citations are an unordered evidence set; membership must match
         # exactly. Both sides are already validated for bounds and uniqueness.
@@ -426,19 +426,9 @@ def parse_enriched_gold_cases(document: Any, database: str) -> list[EnrichedGold
             category_name = _gold_name(
                 raw.get("expected_category_name"), "expected_category_name"
             )
-            if database == "parents_finance":
-                for field in (
-                    "expected_subcategory_name",
-                    "expected_parent_category_id",
-                ):
-                    if raw.get(field) is not None:
-                        raise ApprovalError(
-                            f"parents_finance gold case must not carry {field}"
-                        )
-            else:
-                subcategory_name = _gold_name(
-                    raw.get("expected_subcategory_name"), "expected_subcategory_name"
-                )
+            subcategory_name = _gold_name(
+                raw.get("expected_subcategory_name"), "expected_subcategory_name"
+            )
 
         cases.append(
             EnrichedGoldCase(
@@ -667,7 +657,14 @@ def build_fingerprints(
     }
 
 
-def load_approval_record(database: str, path: Path | None = None) -> Mapping[str, Any]:
+def _approval_record(
+    key: str,
+    *,
+    path: Path | None,
+    missing: str,
+    fallback_key: str | None = None,
+) -> Mapping[str, Any]:
+    """Read one approval record by key from the shared private document."""
     approval_path = path or private_approval_path()
     if not approval_path.exists():
         raise ApprovalError(
@@ -679,13 +676,24 @@ def load_approval_record(database: str, path: Path | None = None) -> Mapping[str
         raise ApprovalError("approval record could not be read") from exc
     if not isinstance(document, Mapping):
         raise ApprovalError("approval record must be a JSON object")
-    record = document.get(database)
+    record = document.get(key)
+    if record is None and fallback_key is not None:
+        record = document.get(fallback_key)
     if not isinstance(record, Mapping):
-        raise ApprovalError(
+        raise ApprovalError(missing)
+    return record
+
+
+def load_approval_record(database: str, path: Path | None = None) -> Mapping[str, Any]:
+    """Load one database's unenriched approval record."""
+    return _approval_record(
+        database,
+        path=path,
+        missing=(
             f"approval record has no entry for database {database}; "
             "approval is per database and is never reused across databases"
-        )
-    return record
+        ),
+    )
 
 
 def verify_approval_record(
@@ -779,28 +787,19 @@ def load_enriched_approval_record(
     path: Path | None = None, *, key: str = ENRICHED_APPROVAL_KEY
 ) -> Mapping[str, Any]:
     """Load the enriched approval record, never the unenriched one (V33)."""
-    approval_path = path or private_approval_path()
-    if not approval_path.exists():
-        raise ApprovalError(
-            f"approval record {approval_path.name} is missing; write mode is not approved"
-        )
-    try:
-        document = json.loads(approval_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ApprovalError("approval record could not be read") from exc
-    if not isinstance(document, Mapping):
-        raise ApprovalError("approval record must be a JSON object")
     database = key.split(":", 1)[0]
-    record = document.get(key)
-    # Only finance has records older than the per-model key to fall back to.
-    if database == ENRICHED_GOLD_DATABASE:
-        record = document.get(key, document.get(ENRICHED_APPROVAL_KEY))
-    if not isinstance(record, Mapping):
-        raise ApprovalError(
+    return _approval_record(
+        key,
+        path=path,
+        missing=(
             f"approval record has no entry for {database}:{ENRICHED_PROTOCOL}; the "
             "enriched gate needs its own approval and never reuses the unenriched one"
-        )
-    return record
+        ),
+        # Only finance has records older than the per-model key to fall back to.
+        fallback_key=(
+            ENRICHED_APPROVAL_KEY if database == ENRICHED_GOLD_DATABASE else None
+        ),
+    )
 
 
 def build_enriched_write_authorizer(cases: Iterable[EnrichedGoldCase]):

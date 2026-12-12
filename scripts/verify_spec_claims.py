@@ -33,6 +33,7 @@ import subprocess
 import psycopg
 
 from config import Config
+from services.deterministic_categorization import find_reference_choice
 
 CONF = Config(debug=False)
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -114,11 +115,21 @@ def finance() -> None:
         db,
         "select id, name, category_id, expense_type_id from subcategories order by id",
     )
-    check(len(sub) == 41, "F2a finance.subcategories row count = 41", f"got {len(sub)}")
     check(
-        [r[0] for r in sub] == list(range(1, 42)),
-        "F2b finance.subcategories ids 1..41, no gaps",
+        len(sub) == 40,
+        "F2a finance.subcategories row count = 40",
+        f"got {len(sub)}",
+    )
+    expected_ids = [row_id for row_id in range(1, 42) if row_id != 31]
+    check(
+        [r[0] for r in sub] == expected_ids,
+        "F2b finance.subcategories ids 1..41 with 31 retired",
         f"got {[r[0] for r in sub]}",
+    )
+    check(
+        (19, "Other") in [(r[0], r[1]) for r in sub],
+        "F2e finance.subcategories id 19 is 'Other'",
+        f"got {[r[:2] for r in sub if r[0] == 19]}",
     )
     for sid, sname in ((34, "China2026"), (35, "Paris2026"), (36, "AI")):
         check(
@@ -347,7 +358,7 @@ def parents() -> None:
     db = "parents_finance"
 
     n = scalar(db, "select count(*) from expenses")
-    check(n == 4124, "P1 parents.expenses = 4124", f"got {n}")
+    check(n >= 4607, "P1 parents.expenses >= 4607 (dated floor)", f"got {n}")
 
     pcols = cols(db, "expenses")
     check(
@@ -362,146 +373,252 @@ def parents() -> None:
         "comments is absent from the committed DDL",
     )
 
-    mc = q(db, "select id, name from main_category order by id")
+    et = q(db, "select id, type from expense_type order by id")
     check(
-        mc == [(1, "variable"), (2, "fixed")],
-        "P2 parents.main_category is (1,'variable'),(2,'fixed') -- same as finance",
-        f"got {mc}",
+        et == [(1, "variable"), (2, "fixed")],
+        "P2 parents.expense_type is (1,'variable'),(2,'fixed') -- same as finance",
+        f"got {et}",
     )
     check(
-        "(name)" in uniques(db, "main_category"),
-        "P2b parents.main_category UNIQUE (name)",
-        f"got {uniques(db, 'main_category')}",
+        "(type)" in uniques(db, "expense_type"),
+        "P2b parents.expense_type UNIQUE (type)",
+        f"got {uniques(db, 'expense_type')}",
     )
 
-    cat = q(db, "select id, name, main_category_id from categories order by id")
-    ids = [r[0] for r in cat]
-    check(len(cat) == 22, "P3a parents.categories = 22 rows", f"got {len(cat)}")
+    cat = q(db, "select id, name from categories order by id")
+    check(len(cat) == 10, "P3a parents.categories = 10 rows", f"got {len(cat)}")
     check(
-        ids == [i for i in range(1, 25) if i not in (6, 16)],
-        "P3b ids run 1..24 with exactly 6 and 16 missing",
+        [r[0] for r in cat] == list(range(1, 11)),
+        "P3b parents.categories ids 1..10, no gaps",
+        f"got {[r[0] for r in cat]}",
+    )
+
+    sub = q(
+        db,
+        "select id, name, category_id, expense_type_id from subcategories order by id",
+    )
+    ids = [r[0] for r in sub]
+    check(len(sub) == 28, "P3c parents.subcategories = 28 rows", f"got {len(sub)}")
+    check(
+        ids == [i for i in range(1, 33) if i not in (6, 15, 16, 20)],
+        "P3d subcategory ids run 1..32 with exactly 6, 15, 16 and 20 missing",
         f"got {ids}",
     )
-    check(
-        "(main_category_id, name)" in uniques(db, "categories"),
-        "P3c parents.categories UNIQUE (main_category_id, name)",
-        f"got {uniques(db, 'categories')}",
-    )
-    mc_col = cols(db, "categories").get("main_category_id")
-    check(
-        mc_col is not None and mc_col[1] == "NO",
-        "P4 parents.categories.main_category_id NOT NULL",
-        f"got {mc_col}",
-    )
-    fk = q(
+    dangling = scalar(
         db,
-        "select count(*) from pg_constraint where conrelid='categories'::regclass "
+        "select count(*) from subcategories "
+        "where category_id not in (select id from categories)",
+    )
+    check(
+        dangling == 0,
+        "P4 every subcategory names a live category",
+        f"got {dangling}",
+    )
+    check(
+        cols(db, "subcategories").get("category_id", ("", "YES"))[1] == "NO",
+        "P4b parents.subcategories.category_id NOT NULL",
+        f"got {cols(db, 'subcategories').get('category_id')}",
+    )
+    check(
+        cols(db, "subcategories").get("expense_type_id", ("", "YES"))[1] == "NO",
+        "P4c parents.subcategories.expense_type_id NOT NULL",
+        f"got {cols(db, 'subcategories').get('expense_type_id')}",
+    )
+    foreign_keys = scalar(
+        db,
+        "select count(*) from pg_constraint where conrelid='subcategories'::regclass "
         "and contype='f'",
     )
-    check(fk[0][0] == 1, "P4b parents.categories has the main_category FK", f"got {fk}")
+    check(
+        foreign_keys == 2,
+        "P4d parents.subcategories has both foreign keys",
+        f"got {foreign_keys}",
+    )
 
     dangling = scalar(
         db,
         "select count(*) from expenses where category_id not in (select id from categories)",
     )
     check(dangling == 0, "P5 zero dangling expense category_id", f"got {dangling}")
-    used = scalar(db, "select count(distinct category_id) from expenses")
-    check(used == 21, "P6 21 distinct category_id in use", f"got {used}")
+    dangling = scalar(
+        db,
+        "select count(*) from expenses where subcategory_id not in "
+        "(select id from subcategories)",
+    )
+    check(dangling == 0, "P5b zero dangling expense subcategory_id", f"got {dangling}")
+    used = scalar(db, "select count(distinct subcategory_id) from expenses")
+    check(used == 28, "P6 28 distinct subcategory_id in use", f"got {used}")
 
-    names = {r[1] for r in cat}
+    names = {r[1] for r in sub}
     check(
         "Gifts/Donations" not in names,
         "P7 'Gifts/Donations' absent from live",
         f"got {sorted(names)}",
     )
-    ddl = ddl_text("ddl/parents_finance/categories.sql")
+    ddl = ddl_text("ddl/parents_finance/subcategories.sql")
     check(
         "Gifts/Donations" not in ddl,
         "P7b committed DDL no longer seeds 'Gifts/Donations'",
         "'Gifts/Donations' is still in the committed DDL",
     )
-    missing = {
-        "ApartmentRental": 15,
-        "Fees & Interest": 19,
-        "Hygiene": 21,
-        "Kitchen": 20,
-        "MISCexpense": 17,
-        "Misc - Cash Payment": 23,
-        "Rent Mortgage": 24,
-        "Taxes/Legal": 18,
-        "Utilities": 22,
+    expected = {
+        1: "Clothing & Shoes",
+        2: "Donations",
+        3: "Events & Hobbies",
+        4: "Groceries",
+        5: "Money Transfers",
+        7: "Repairs & Renovations",
+        8: "Home Supplies & Tools",
+        9: "Insurance",
+        10: "Loan Payments",
+        11: "Doctors & Clinics",
+        12: "Home Purchase",
+        13: "Fuel & Tolls",
+        14: "Tuition & Fees",
+        17: "Uncategorized",
+        18: "Taxes & Legal",
+        19: "Bank Fees & Interest",
+        21: "Personal Items",
+        22: "Utilities",
+        23: "Cash & ATM",
+        24: "Rent & Mortgage",
+        25: "Restaurants & Cafes",
+        26: "Property Tax & Condo Fees",
+        27: "Natural & Integrative Care",
+        28: "Pharmacy & Health Products",
+        29: "Therapy & Fitness",
+        30: "Dental & Vision",
+        31: "Car Insurance, Repairs & Fines",
+        32: "Transit & Parking",
     }
-    for name, cid in missing.items():
-        check(
-            (cid, name) in [(r[0], r[1]) for r in cat],
-            f"P8 parents.categories id {cid} is {name!r}",
-            f"got {[r[:2] for r in cat if r[0] == cid]}",
-        )
+    live = {r[0]: r[1] for r in sub}
+    check(live == expected, "P8 the 28 names carry the agreed ids", f"got {live}")
+    for name in expected.values():
         check(
             f"'{name}'" in ddl,
-            f"P8b committed DDL carries {name!r} at id {cid}",
+            f"P8b committed subcategories.sql carries {name!r}",
             f"{name!r} is absent from the committed DDL",
         )
 
-    am = scalar(db, "select count(*) from auto_match")
+    am = scalar(db, "select count(*) from merchant_name_auto_match")
     check(
-        am == 203,
-        "P9a parents.auto_match = 203 (was 204; T24 deleted id 150)",
+        am >= 208,
+        "P9a parents.merchant_name_auto_match >= 208 (dated floor)",
         f"got {am}",
     )
-
-    # T24: the table must name only live categories, and must hold no merchant
-    # twice, or get_auto_match_category raises. The 2-column UNIQUE permits the
-    # duplicate, so nothing but this check would have caught it.
-    pcats = {r[0] for r in q(db, "select name from categories")}
-    dead_cats = q(
-        db,
-        "select id, merchant_name, merchant_category from auto_match "
-        "where merchant_category <> all(%s) order by id",
-        (list(pcats),),
-    )
+    choices = [
+        {
+            "subcategory_id": sid,
+            "category_id": cid,
+            "subcategory_name": name,
+            "category_name": parent,
+        }
+        for sid, name, cid, parent in q(
+            db,
+            "select s.id, s.name, c.id, c.name from subcategories s "
+            "join categories c on c.id = s.category_id order by s.id",
+        )
+    ]
+    unresolved = [
+        row
+        for row in q(
+            db,
+            "select id, merchant_name, merchant_category, merchant_subcategory "
+            "from merchant_name_auto_match order by id",
+        )
+        if find_reference_choice(choices, (row[2], row[3])) is None
+    ]
     check(
-        not dead_cats,
-        "P9d parents.auto_match names only live categories",
-        f"got {dead_cats}",
+        not unresolved,
+        "P9d parents exact rules name only live pairs",
+        f"got {unresolved}",
     )
     dupes = q(
         db,
-        "select merchant_name, count(*), array_agg(merchant_category order by id) "
-        "from auto_match group by 1 having count(*) > 1",
+        "select merchant_name, count(*) from merchant_name_auto_match "
+        "group by 1 having count(*) > 1",
     )
     check(
         not dupes,
-        "P9e parents.auto_match holds no merchant twice (each raises at runtime)",
+        "P9e parents.merchant_name_auto_match holds no merchant twice",
         f"got {dupes}",
     )
     check(
-        "(merchant_name, merchant_category)" in uniques(db, "auto_match"),
-        "P9b parents.auto_match UNIQUE is 2-column (correct here)",
-        f"got {uniques(db, 'auto_match')}",
+        "(merchant_name)" in uniques(db, "merchant_name_auto_match"),
+        "P9b parents exact UNIQUE is (merchant_name), same as finance",
+        f"got {uniques(db, 'merchant_name_auto_match')}",
     )
     check(
-        "merchant_subcategory" not in cols(db, "auto_match"),
-        "P9c parents.auto_match has no subcategory column",
-        f"got {sorted(cols(db, 'auto_match'))}",
+        "merchant_subcategory" in cols(db, "merchant_name_auto_match"),
+        "P9c parents exact rules carry merchant_subcategory",
+        f"got {sorted(cols(db, 'merchant_name_auto_match'))}",
     )
 
     ps = scalar(db, "select count(*) from substring_auto_match")
-    check(ps == 60, "P10a parents.substring_auto_match = 60", f"got {ps}")
     check(
-        uniques(db, "substring_auto_match") == ['("substring", merchant_category)'],
-        "P10b parents substring UNIQUE is 2-column -- THIS is what the spec misattributed",
+        ps >= 101,
+        "P10a parents.substring_auto_match >= 101 (dated floor)",
+        f"got {ps}",
+    )
+    check(
+        uniques(db, "substring_auto_match")
+        == ['("substring", merchant_category, merchant_subcategory)'],
+        "P10b parents substring UNIQUE is 3-column, same as finance",
         f"got {uniques(db, 'substring_auto_match')}",
     )
     check(
-        "merchant_subcategory" not in cols(db, "substring_auto_match"),
-        "P10c parents substring has no subcategory column",
+        "merchant_subcategory" in cols(db, "substring_auto_match"),
+        "P10c parents substring rules carry merchant_subcategory",
         f"got {sorted(cols(db, 'substring_auto_match'))}",
     )
+    unresolved = [
+        row
+        for row in q(
+            db,
+            "select id, substring, merchant_category, merchant_subcategory "
+            "from substring_auto_match order by id",
+        )
+        if find_reference_choice(choices, (row[2], row[3])) is None
+    ]
+    check(
+        not unresolved,
+        "P10d parents substring rules name only live pairs",
+        f"got {unresolved}",
+    )
 
-    # Every live sequence sits past its highest row id, and every runtime insert
-    # in db/my_finance.py and db/parents_finance.py omits the id and uses nextval.
-    # A seed at explicit ids that never setvals breaks the first insert after a rebuild.
+    # The convergence claim: both databases are the same six-table shape.
+    finance_tables = sorted(
+        r[0]
+        for r in q(
+            "finance",
+            "select table_name from information_schema.tables "
+            "where table_schema='public' order by 1",
+        )
+    )
+    parents_tables = sorted(
+        r[0]
+        for r in q(
+            db,
+            "select table_name from information_schema.tables "
+            "where table_schema='public' order by 1",
+        )
+    )
+    check(
+        finance_tables == parents_tables,
+        "P12a parents and finance hold the same tables",
+        f"finance={finance_tables}, parents={parents_tables}",
+    )
+    shape_mismatch = {
+        table: (cols("finance", table), cols(db, table))
+        for table in finance_tables
+        if cols("finance", table) != cols(db, table)
+    }
+    check(
+        not shape_mismatch,
+        "P12b parents and finance share column shapes",
+        f"got {shape_mismatch}",
+    )
+
     for db_name, pairs in (
         (
             "finance",
@@ -510,18 +627,19 @@ def parents() -> None:
                 ("categories", 13),
                 ("substring_auto_match", 100),
                 ("merchant_name_auto_match", 164),
-                ("subcategories", 41),
+                ("subcategories", 40),
                 ("expense_type", 2),
             ),
         ),
         (
             "parents_finance",
             (
-                ("expenses", 4124),
-                ("categories", 22),
-                ("main_category", 2),
-                ("auto_match", 204),
-                ("substring_auto_match", 60),
+                ("expenses", 4607),
+                ("categories", 10),
+                ("subcategories", 28),
+                ("expense_type", 2),
+                ("merchant_name_auto_match", 208),
+                ("substring_auto_match", 101),
             ),
         ),
     ):

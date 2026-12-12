@@ -231,6 +231,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=choices,
         auto_match=database.get_auto_match_category,
         database=args.database,
+        reference_choice_factory=database.reference_choice,
+        statement_choice_factory=database.statement_choice,
     )
     print(f"Discovered {len(targets)} distinct unresolved merchant(s)")
     if manual:

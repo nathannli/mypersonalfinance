@@ -405,6 +405,7 @@ class TestNoTinyFishInTheLoadPath(unittest.TestCase):
     def test_load_path_modules_reference_no_tinyfish_client(self):
         root = Path(__file__).resolve().parents[1]
         for relative in (
+            "db/finance_base.py",
             "db/my_finance.py",
             "services/enriched_categorization.py",
         ):
@@ -419,10 +420,10 @@ class TestNoTinyFishInTheLoadPath(unittest.TestCase):
 
     def test_resolver_is_used_by_default(self):
         import services.enriched_categorization as module
-        from db import my_finance
+        from db import finance_base
 
         self.assertIs(
-            my_finance.resolve_approved_packet,
+            finance_base.resolve_approved_packet,
             module.resolve_approved_packet,
         )
 
@@ -438,7 +439,7 @@ class TestManualEtransfers(EnrichedFlowTestCase):
 
     def test_user_choices_are_per_transaction_and_never_learned(self):
         for day, choice_id in [(15, 11), (16, 36)]:
-            outcome = self.db.insert_manual_etransfer(
+            outcome = self.db.insert_manual_transfer(
                 date(2026, 9, day), "Interac e-Transfer: Example", 20.0, choice_id
             )
             self.assertEqual(outcome.status, TransactionStatus.INSERTED)
@@ -449,7 +450,7 @@ class TestManualEtransfers(EnrichedFlowTestCase):
 
     def test_repeat_answer_is_duplicate(self):
         self.db.exact_duplicate = True
-        outcome = self.db.insert_manual_etransfer(
+        outcome = self.db.insert_manual_transfer(
             self.transaction_date, "Interac e-Transfer: Example", 20.0, 11
         )
         self.assertEqual(outcome.status, TransactionStatus.DUPLICATE)
@@ -463,7 +464,7 @@ class TestManualEtransfers(EnrichedFlowTestCase):
         ]:
             with self.subTest(merchant=merchant, choice_id=choice_id):
                 with self.assertRaises(ValueError):
-                    self.db.insert_manual_etransfer(
+                    self.db.insert_manual_transfer(
                         self.transaction_date, merchant, 20.0, choice_id
                     )
         self.assertEqual(self.db.insert_calls, [])
