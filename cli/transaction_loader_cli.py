@@ -18,7 +18,11 @@ from sources.registry import (
 )
 from db.my_finance import MyFinanceDB
 from db.parents_finance import ParentsFinanceDB
-from services.categorizer_factory import build_categorizer, write_authorizers_for
+from services.categorizer_factory import (
+    build_backup_categorizer,
+    build_categorizer,
+    write_authorizers_for,
+)
 from services.enriched_categorization import resolve_approved_packet
 from services.llm_categorizer import OpenCodexCategorizer
 from services.transaction_loader import TransactionLoader, statement_files
@@ -262,19 +266,15 @@ Supported card types:
                     print(
                         f"Primary model lacks write approval. Using approved backup: {backup_model}"
                     )
-                    categorizer = build_categorizer(
-                        config,
-                        enriched_write_authorizer=authorizers.enriched_backup,
-                        model=backup_model,
+                    categorizer = build_backup_categorizer(
+                        config, authorizers.enriched_backup
                     )
                 elif (
                     config.transaction_llm_mode == "shadow"
                     or authorizers.enriched_backup
                 ):
-                    categorizer.enriched_backup = build_categorizer(
-                        config,
-                        enriched_write_authorizer=authorizers.enriched_backup,
-                        model=backup_model,
+                    categorizer.enriched_backup = build_backup_categorizer(
+                        config, authorizers.enriched_backup
                     )
 
             # Initialize services

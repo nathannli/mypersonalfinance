@@ -13,7 +13,7 @@ import unittest
 
 from services.llm_categorizer import (
     ENRICHED_SCHEMA_VERSION,
-    ENRICHED_SYSTEM_PROMPT,
+    FINANCE_ENRICHED_SYSTEM_PROMPT,
     EnrichedAbstain,
     EnrichedExecution,
     EnrichedSelect,
@@ -191,7 +191,7 @@ class TestEnrichedRequest(unittest.TestCase):
         self.assertIs(descriptor["strict"], True)
 
         messages = payload["messages"]
-        self.assertEqual(messages[0]["content"], ENRICHED_SYSTEM_PROMPT)
+        self.assertEqual(messages[0]["content"], FINANCE_ENRICHED_SYSTEM_PROMPT)
         user_content = json.loads(messages[1]["content"])
         self.assertEqual(
             set(user_content), {"allowed_choices", "research_packet", "transaction"}

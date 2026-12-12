@@ -11,7 +11,7 @@ from collections.abc import Sequence
 
 import polars as pl
 
-from db.finance_base import FinanceDB
+from db.finance_base import TwoLevelFinanceDB
 from services.llm_categorizer import OpenCodexCategorizer
 from services.transaction_categorization import TransactionStatus
 from services.transaction_loader import TransactionLoader
@@ -28,7 +28,7 @@ class TransactionProcessor:
 
     def __init__(
         self,
-        database: FinanceDB,
+        database: TwoLevelFinanceDB,
         loader: TransactionLoader,
         categorizer: OpenCodexCategorizer,
     ):

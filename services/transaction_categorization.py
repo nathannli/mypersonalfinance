@@ -204,59 +204,41 @@ def canonicalize_choices(
     canonical: list[dict[str, int | str]] = []
     seen_ids: set[int] = set()
 
+    if database not in ("finance", "parents_finance"):
+        raise ValueError(f"Unsupported database: {database}")
+
     for choice in choices:
-        if database == "finance":
-            expected = {
-                "subcategory_id",
-                "category_id",
-                "subcategory_name",
-                "category_name",
+        expected = {
+            "subcategory_id",
+            "category_id",
+            "subcategory_name",
+            "category_name",
+        }
+        if set(choice) != expected:
+            raise ValueError(f"{database} choice has invalid fields")
+        subcategory_id = _choice_id(choice["subcategory_id"], "subcategory_id")
+        category_id = _choice_id(choice["category_id"], "category_id")
+        if subcategory_id in seen_ids:
+            raise ValueError("choice IDs must be unique")
+        seen_ids.add(subcategory_id)
+        canonical.append(
+            {
+                "category_id": category_id,
+                "category_name": _normalize_choice_label(
+                    choice["category_name"], "category_name"
+                ),
+                "subcategory_id": subcategory_id,
+                "subcategory_name": _normalize_choice_label(
+                    choice["subcategory_name"], "subcategory_name"
+                ),
             }
-            if set(choice) != expected:
-                raise ValueError("finance choice has invalid fields")
-            subcategory_id = _choice_id(choice["subcategory_id"], "subcategory_id")
-            category_id = _choice_id(choice["category_id"], "category_id")
-            if subcategory_id in seen_ids:
-                raise ValueError("choice IDs must be unique")
-            seen_ids.add(subcategory_id)
-            canonical.append(
-                {
-                    "category_id": category_id,
-                    "category_name": _normalize_choice_label(
-                        choice["category_name"], "category_name"
-                    ),
-                    "subcategory_id": subcategory_id,
-                    "subcategory_name": _normalize_choice_label(
-                        choice["subcategory_name"], "subcategory_name"
-                    ),
-                }
-            )
-        elif database == "parents_finance":
-            expected = {"category_id", "category_name"}
-            if set(choice) != expected:
-                raise ValueError("parents_finance choice has invalid fields")
-            category_id = _choice_id(choice["category_id"], "category_id")
-            if category_id in seen_ids:
-                raise ValueError("choice IDs must be unique")
-            seen_ids.add(category_id)
-            canonical.append(
-                {
-                    "category_id": category_id,
-                    "category_name": _normalize_choice_label(
-                        choice["category_name"], "category_name"
-                    ),
-                }
-            )
-        else:
-            raise ValueError(f"Unsupported database: {database}")
+        )
 
     if not canonical:
         raise ValueError("allowed choices must not be empty")
 
-    id_field = "subcategory_id" if database == "finance" else "category_id"
-
     def choice_sort_key(row: dict[str, int | str]) -> int:
-        value = row[id_field]
+        value = row["subcategory_id"]
         if isinstance(value, bool) or not isinstance(value, int):
             raise AssertionError("canonical choice ID must be an integer")
         return value

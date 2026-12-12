@@ -25,6 +25,7 @@ from services.llm_categorizer import (
     OpenCodexCategorizer,
     build_request_bytes,
     build_request_payload,
+    canonical_enriched_prompt_bytes,
     canonical_prompt_bytes,
     canonical_response_schema_bytes,
 )
@@ -288,10 +289,9 @@ class TestWriteAuthorizer(unittest.TestCase):
         self.assertFalse(self.authorize(context, 101))
 
     def test_unseen_context_is_refused(self):
-        parents_case = parse_gold_cases(fixture_document(), "parents_finance")[0]
-        context = parents_case.build_context(TAXONOMIES["parents_finance"])
+        context = parents_context()
 
-        self.assertFalse(self.authorize(context, parents_case.expected_choice_id))
+        self.assertFalse(self.authorize(context, 4))
 
 
 class TestApprovalRecordGate(unittest.TestCase):
@@ -494,7 +494,7 @@ class TestParentsEnrichedApproval(unittest.TestCase):
             packet_schema_version=self.packet.schema_version,
             packet_query_version=self.packet.query_version,
             expected_action="select",
-            expected_choice_id=2,
+            expected_choice_id=4,
         )
         self.gold_path = write_json(
             self.directory, "gold.json", {"cases": [self.case.as_payload()]}
@@ -503,7 +503,7 @@ class TestParentsEnrichedApproval(unittest.TestCase):
 
     def passed(self):
         single = EnrichedPassResult(
-            results=[EnrichedCaseResult(self.case.fingerprint, True, "select:2")]
+            results=[EnrichedCaseResult(self.case.fingerprint, True, "select:4")]
         )
         return EnrichedValidationResult([single] * REQUIRED_PASSES)
 
@@ -534,6 +534,17 @@ class TestParentsEnrichedApproval(unittest.TestCase):
 
         self.assertEqual(self.key, f"parents_finance:{finance.split(':', 1)[1]}")
 
+    def test_written_record_binds_the_parents_prompt(self):
+        path = self.directory / "approval.json"
+        self.write(path)
+        record = json.loads(path.read_text(encoding="utf-8"))[self.key]
+
+        parents_sha = sha256_hex(canonical_enriched_prompt_bytes(self.database))
+        self.assertEqual(record["prompt_sha256"], parents_sha)
+        self.assertNotEqual(
+            parents_sha, sha256_hex(canonical_enriched_prompt_bytes("finance"))
+        )
+
     def test_writing_adds_one_key_and_leaves_finance_records_alone(self):
         finance = {
             "finance:enriched": {"base_url": BASE_URL, "model": "older-model"},
@@ -554,8 +565,8 @@ class TestParentsEnrichedApproval(unittest.TestCase):
 
         authorize = self.authorize(path)
 
-        self.assertTrue(authorize(self.context, self.packet, 2))
-        self.assertFalse(authorize(self.context, self.packet, 1))
+        self.assertTrue(authorize(self.context, self.packet, 4))
+        self.assertFalse(authorize(self.context, self.packet, 23))
 
     def test_no_other_record_is_ever_used(self):
         source = self.directory / "source.json"

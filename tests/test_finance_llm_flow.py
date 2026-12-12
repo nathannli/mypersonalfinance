@@ -1,5 +1,6 @@
 import unittest
 from datetime import date
+from decimal import Decimal
 from unittest.mock import patch
 
 import polars as pl
@@ -42,6 +43,12 @@ CHOICES = [
         "category_id": 4,
         "subcategory_name": "AI/Coding",
         "category_name": "Entertainment",
+    },
+    {
+        "subcategory_id": 41,
+        "category_id": 9,
+        "subcategory_name": "AI",
+        "category_name": "Coding",
     },
 ]
 
@@ -140,6 +147,21 @@ class FakeMyFinanceDB(MyFinanceDB):
         self.auto_match_insert_calls.append((merchant, category, subcategory))
 
 
+class TestFinanceReferenceChoice(unittest.TestCase):
+    def test_card_rules_run_before_the_merchant_table(self):
+        db = FakeMyFinanceDB()
+
+        reference = db.reference_choice(
+            card_type="amex",
+            cc_category=None,
+            merchant="GITHUB, INC. SAN FRANCISCO",
+            amount=Decimal("9.00"),
+            auto_match=lambda: ("Food", "Grocery"),
+        )
+
+        self.assertEqual(reference, ("Coding", "AI"))
+
+
 def select_result(choice_id):
     return select_execution(choice_id)
 
@@ -203,6 +225,21 @@ class TestFinanceDeterministicFlow(unittest.TestCase):
             "Services",
             categorizer=categorizer,
         )
+
+    def test_amex_github_nine_dollars_is_inserted_deterministically(self):
+        # The card rule must win over the merchant table through the loader,
+        # not only when reference_choice is called directly.
+        self.db.reference = ("Food", "Eating Out")
+
+        outcome = self.db.insert_expense(
+            self.transaction_date,
+            "GITHUB, INC. SAN FRANCISCO",
+            9.00,
+            "amex",
+        )
+
+        self.assertEqual(outcome.status, TransactionStatus.INSERTED)
+        self.assertEqual(self.db.insert_calls[-1][1][-2:], (9, 41))
 
     def test_exact_duplicate_returns_before_matching_or_llm(self):
         self.db.exact_duplicate = True
@@ -271,7 +308,13 @@ class TestFinanceDeterministicFlow(unittest.TestCase):
                 self.db = FakeMyFinanceDB()
                 self.db.reference = reference
                 if reference[0] == "Entertainment":
-                    self.db.choices.append(dict(CHOICES[-1]))
+                    self.db.choices.append(
+                        next(
+                            choice
+                            for choice in CHOICES
+                            if choice["subcategory_name"] == "AI/Coding"
+                        )
+                    )
                 outcome = self.insert(categorizer=categorizer)
                 self.assertEqual(outcome.status, TransactionStatus.UNRESOLVED)
                 self.assertEqual(outcome.resolution, Resolution.DETERMINISTIC)

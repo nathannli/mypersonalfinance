@@ -1,10 +1,9 @@
 """V3: no tracked file carries a real bank descriptor.
 
 The repository is public. A merchant row in a committed ``.sql`` file is a
-permanent behavioural profile in public git history: the 207 exact-match and
-127 substring rows in ``finance`` name insurers, dentists, a gym, a
-student-loan servicer, TCM and rehab providers, and specific neighbourhood
-grocers. So the tracked files under ``ddl/`` carry schema, constraints, and the
+permanent behavioural profile in public git history: the exact-match and
+substring rows in ``finance`` name insurers, dentists, a gym, a student-loan
+servicer, TCM and rehab providers, and specific neighbourhood grocers. So the tracked files under ``ddl/`` carry schema, constraints, and the
 taxonomy, and no merchant rows.
 
 Every test here is offline. ``verify_spec_claims.py`` is the check that reads
@@ -40,14 +39,12 @@ SEED_DIR = DDL_DIR / "seed"
 MERCHANT_TABLES = (
     "merchant_name_auto_match",
     "substring_auto_match",
-    "auto_match",
 )
 
 TAXONOMY_TABLES = (
     "categories",
     "subcategories",
     "expense_type",
-    "main_category",
 )
 
 TEXT_SUFFIXES = frozenset({".py", ".sql", ".json", ".md", ".sh", ".yml", ".yaml"})
@@ -59,68 +56,83 @@ TAXONOMY_NAMES = frozenset(
     {
         "AI",
         "Amazon",
-        "ApartmentRental",
+        "Bank Fees & Interest",
+        "Car Insurance, Repairs & Fines",
         "Car Maintenance",
         "Cash",
+        "Cash & ATM",
         "Charity",
         "China2026",
         "Clothes",
-        "Clothing",
+        "Clothing & Shoes",
         "Coding",
         "Coffee & Snacks",
         "Commuting",
         "Computers",
         "Debt",
-        "Donation",
+        "Dental & Vision",
+        "Doctors & Clinics",
+        "Donations",
         "Eating Out",
+        "Education",
         "Electronics",
         "Entertainment",
+        "Events & Hobbies",
         "Fees",
-        "Fees & Interest",
+        "Financial",
         "Fitness",
         "Food",
         "Food Delivery",
+        "Fuel & Tolls",
         "Full Reimburse",
-        "Fund Tfr",
         "Gas",
         "Gift Cards",
+        "Giving",
+        "Groceries",
         "Grocery",
         "Health",
         "Hobbies",
+        "Home",
+        "Home Purchase",
+        "Home Supplies & Tools",
         "Household",
-        "Housekeeping",
         "Housing",
-        "Hydro",
         "Hygiene",
         "Insurance",
         "Internet",
-        "Kitchen",
         "Learning",
-        "Loans",
-        "MISCexpense",
+        "Loan Payments",
         "Media",
-        "Medical/Health",
         "Misc",
-        "Misc - Cash Payment",
         "Mobile",
-        "NewHome",
+        "Money Transfers",
+        "Natural & Integrative Care",
         "OSAP",
         "Office",
         "Other",
         "Paris2026",
         "Parking",
         "Personal Care",
+        "Personal Items",
+        "Pharmacy & Health Products",
+        "Property Tax & Condo Fees",
         "Rent",
-        "Rent Mortgage",
+        "Rent & Mortgage",
+        "Repairs & Renovations",
+        "Restaurants & Cafes",
         "Rides",
         "Shopping",
         "Subscriptions",
         "Substances",
-        "Taxes/Legal",
+        "Taxes & Legal",
+        "Therapy & Fitness",
+        "Transfers",
         "Transit",
+        "Transit & Parking",
         "Transportation",
         "Travel",
-        "Tuitions",
+        "Tuition & Fees",
+        "Uncategorized",
         "Utilities",
         "fixed",
         "variable",
@@ -160,7 +172,9 @@ def tracked_ddl_sql() -> list[Path]:
     return [
         REPO_ROOT / name
         for name in git_tracked(["ddl"])
-        if name.endswith(".sql") and not name.startswith("ddl/seed/")
+        if name.endswith(".sql")
+        and not name.startswith("ddl/seed/")
+        and (REPO_ROOT / name).is_file()
     ]
 
 

@@ -14,16 +14,10 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
 from enum import StrEnum
 
-from services.gift_cards import TARGET_PAIR, is_gift_card_purchase
 from services.transaction_categorization import normalize_context_text
-from sources.csv.rogers import RogersStatement
-from sources.csv.simplii_visa import SimpliiVisaStatement
 
-ROGERS_CARD_TYPE = "rogers"
-SIMPLII_VISA_CARD_TYPE = "simplii_visa"
 # Rules this short turn up inside unrelated words ("esso" in "espresso").
 SHORT_RULE_LENGTH = 5
 
@@ -114,7 +108,7 @@ def find_reference_choice(
     """The one live choice matching both the category and subcategory names.
 
     Matching the subcategory name alone is not enough: the live taxonomy holds
-    two subcategories named ``Misc`` (under both Shopping and Misc), so a
+    two subcategories named ``Other`` (under both Misc and Entertainment), so a
     subcategory-only match would silently pick the wrong category.
     """
     category, subcategory = reference
@@ -129,36 +123,40 @@ def find_reference_choice(
     return matches[0]
 
 
-def resolve_statement_reference(
-    card_type: str,
-    cc_category: str | None,
-    *,
-    auto_match: Callable[[], tuple[str, str] | None],
-) -> tuple[str, str] | None:
-    """The statement-specific category reference, falling back to auto-match.
+def find_named_subcategory_choice(
+    choices: Sequence[Mapping[str, object]], name: str
+) -> Mapping[str, object] | None:
+    """The one live choice whose subcategory name matches exactly.
 
-    ``auto_match`` is the caller's merchant-table lookup, invoked at most once
-    and only when the statement itself does not supply an answer, so the
-    underlying reads keep their existing order and cost.
+    ``parents_finance`` statement categories use whatever name the card
+    printed, often an old one-level category name. A name that matches no live
+    subcategory returns ``None`` so the merchant rules get their turn. A name
+    two live subcategories share is ambiguous and raises, exactly like an
+    ambiguous exact merchant mapping.
     """
-    if card_type == ROGERS_CARD_TYPE and cc_category is not None:
-        return RogersStatement.auto_match_category(cc_category) or auto_match()
-    if card_type == SIMPLII_VISA_CARD_TYPE:
-        # This card is only ever used for restaurants.
-        return SimpliiVisaStatement.auto_match_category()
-    return auto_match()
+    key = normalize_context_text(name)
+    matches = [
+        choice
+        for choice in choices
+        if normalize_context_text(str(choice["subcategory_name"])) == key
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Multiple categories found for {name}. Something is wrong.")
+    return matches[0] if matches else None
 
 
 def resolve_deterministic_choice(
     *,
-    card_type: str,
-    cc_category: str | None,
     choices: Sequence[Mapping[str, object]],
-    auto_match: Callable[[], tuple[str, str] | None],
-    merchant: str = "",
-    amount: object = None,
+    reference_choice: Callable[[], tuple[str, str] | None],
+    statement_choice: Callable[[], Mapping[str, object] | None] | None = None,
 ) -> DeterministicResolution:
     """Resolve one row deterministically, before any packet or LLM work (V1).
+
+    ``statement_choice`` is the database's own first look at the statement
+    category. ``reference_choice`` supplies the category/subcategory reference
+    when that look finds nothing; each database passes its own policy, so no
+    finance card-type or gift-card rule can leak into another database.
 
     Any ``ValueError`` raised while deriving the reference (an ambiguous exact
     merchant mapping, or a statement reference table that has become
@@ -166,18 +164,11 @@ def resolve_deterministic_choice(
     mapping does exist and simply cannot be honoured.
     """
     try:
-        if (
-            card_type == "amex"
-            and normalize_context_text(merchant) == "github, inc. san francisco"
-            and amount == Decimal("9.00")
-        ):
-            reference = ("Coding", "AI")
-        elif is_gift_card_purchase(merchant, amount):
-            reference = TARGET_PAIR
-        else:
-            reference = resolve_statement_reference(
-                card_type, cc_category, auto_match=auto_match
-            )
+        if statement_choice is not None:
+            direct = statement_choice()
+            if direct is not None:
+                return DeterministicResolution(DeterministicOutcome.MATCHED, direct)
+        reference = reference_choice()
     except ValueError:
         return DeterministicResolution(DeterministicOutcome.INVALID_MAPPING)
 
@@ -188,43 +179,3 @@ def resolve_deterministic_choice(
     if choice is None:
         return DeterministicResolution(DeterministicOutcome.INVALID_MAPPING)
     return DeterministicResolution(DeterministicOutcome.MATCHED, choice)
-
-
-def resolve_parents_choice(
-    *,
-    cc_category: str | None,
-    choices: Sequence[Mapping[str, object]],
-    auto_match: Callable[[], str | None],
-) -> DeterministicResolution:
-    """The one-level ``parents_finance`` order: statement category, then rules.
-
-    ``auto_match`` is the caller's exact-then-substring rule lookup; it raises
-    ``ValueError`` when the rules themselves are ambiguous.
-    """
-
-    def named(name: str) -> list[Mapping[str, object]]:
-        key = normalize_context_text(name)
-        return [
-            choice
-            for choice in choices
-            if normalize_context_text(str(choice["category_name"])) == key
-        ]
-
-    invalid = DeterministicResolution(DeterministicOutcome.INVALID_MAPPING)
-    if cc_category and normalize_context_text(cc_category):
-        matches = named(cc_category)
-        if len(matches) > 1:
-            return invalid
-        if matches:
-            return DeterministicResolution(DeterministicOutcome.MATCHED, matches[0])
-
-    try:
-        name = auto_match()
-    except ValueError:
-        return invalid
-    if name is None:
-        return DeterministicResolution(DeterministicOutcome.NO_MATCH)
-    matches = named(name)
-    if len(matches) != 1:
-        return invalid
-    return DeterministicResolution(DeterministicOutcome.MATCHED, matches[0])

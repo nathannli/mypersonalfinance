@@ -6,11 +6,11 @@ Personal finance transaction loaders for two PostgreSQL databases.
 - **backend**: Python
 - **frontend**: Metabase
 
-Two databases, two shapes. `finance` is a two-level taxonomy
-(`categories` → `subcategories` → `expense_type`). `parents_finance` is
-one level (`main_category` → `categories`, no subcategory) and keeps its own
-naming. They are not converged on each other, but their fixed/variable ids
-match (1 variable, 2 fixed). See [Database schema and rebuild](ddl/README.md).
+Both databases use the same two-level taxonomy
+(`expense_type` → `categories` → `subcategories`) and the same loader code in
+`db/finance_base.py`. They differ only in their taxonomy rows, their merchant
+rules and a few database-specific policies. See
+[Database schema and rebuild](ddl/README.md).
 
 ## setup
 
@@ -65,13 +65,12 @@ repeat `--list` to resume. Reapplying a saved answer reports `duplicate` without
 changing its category. This workflow inserts pending expenses; it does not edit
 already loaded transactions or create taxonomy entries.
 
-For `parents_finance`, add `--database parents_finance` and answer with
-`--category <category_id>` (its categories are one level, so `--subcategory` is
-refused, as `--category` is for `finance`). It queues the rows held for manual
-context: Interac e-transfers and descriptors containing `e-tfr`, `e-transfer`,
-`tfr-to`, `tfr-fr`, `tfr to `, `cash with`, `cad draft` or `draft #`, or a word
-starting with `chq` or `w/d`. A row that an existing rule matches is loaded by
-the rule, not held.
+Both databases answer with `--subcategory <subcategory_id>`. For
+`parents_finance`, add `--database parents_finance`. It queues the rows held for
+manual context: Interac e-transfers and descriptors containing `e-tfr`,
+`e-transfer`, `tfr-to`, `tfr-fr`, `tfr to `, `cash with`, `cad draft` or
+`draft #`, or a word starting with `chq` or `w/d`. A row that an existing rule
+matches is loaded by the rule, not held.
 
 ```sh
 uv run --frozen python categorize-etransfers.py --database parents_finance \
@@ -86,7 +85,7 @@ uv run ruff check
 uv run ruff format --check
 ```
 
-756 tests, all offline: no database, no network. CI runs the same two gates on
+1042 tests, all offline: no database, no network. CI runs the same two gates on
 Python 3.13 — `pre-commit` and the full unit suite — so a red test fails the PR.
 
 Note the discovery form. `tests/` is not a package, so
@@ -603,22 +602,28 @@ matched transaction makes no provider request.
 ### Environment
 
 ```sh
-LLM_BASE_URL=http://localhost:10100
-LLM_API_KEY=<key>
-TRANSACTION_LLM_MODEL=singularity/gpt-6-luna
-ENRICHED_TRANSACTION_LLM_MODEL=anthropic/claude-haiku-4-5
+LLM_BASE_URL=https://api.singularityapi.dev/v1
+LLM_API_KEY=${SINGULARITY_API_KEY}
+TRANSACTION_LLM_MODEL=gpt-6-luna
+ENRICHED_TRANSACTION_LLM_MODEL=gpt-6-luna
 TRANSACTION_LLM_TIMEOUT_SECONDS=120
 TRANSACTION_LLM_MODE=shadow
 ```
+
+`LLM_API_KEY` holds the value of `SINGULARITY_API_KEY`. Keep the real key in
+`.env` only, never in a tracked file.
 
 Use OpenAI (`gpt-`) models. Requests to them send no `temperature`, because they
 reject `0`; other models are still sent `temperature: 0`.
 
 `ENRICHED_TRANSACTION_LLM_MODEL` governs loading and `--enriched` validation for
-both databases; it defaults to `anthropic/claude-haiku-4-5`.
+both databases; it defaults to `gpt-6-luna`.
 `ENRICHED_TRANSACTION_LLM_BACKUP_MODEL` optionally names a second model, used
 when the primary is unavailable or lacks write approval; in write mode it needs
-its own approval. `TRANSACTION_LLM_MODEL` governs only unenriched `finance`
+its own approval. `ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL` and
+`ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY` point that model at its own provider;
+leave them blank to keep the primary endpoint and key. The backup endpoint is
+part of the backup approval identity, so changing it needs its own gate. `TRANSACTION_LLM_MODEL` governs only unenriched `finance`
 validation. Only the configured base URL and these exact models are ever called. A missing or empty `LLM_API_KEY` becomes a
 `provider_error` on the first LLM call, so deterministic-only runs need no key.
 
@@ -626,9 +631,9 @@ validation. Only the configured base URL and these exact models are ever called.
 trailing slashes and surrounding whitespace are normalized. Host spelling and
 port are significant, so `http://127.0.0.1:10102` and
 `http://localhost:10102` are different identities and only the exact approved
-string verifies. The macmini reaches opencodex on the unauthenticated loopback
-listener at `http://127.0.0.1:10102`; external ssh hosts use the token-gated LAN
-listener on `10100`. Changing this invalidates the existing enriched approval
+string verifies. The example above points at the Singularity API; a local
+OpenCodex proxy works the same way, and its loopback and LAN listeners are
+different identities. Changing this invalidates the existing enriched approval
 and requires a fresh three-pass gate.
 
 ### Research-first workflow
@@ -688,12 +693,13 @@ requests, so they run unchanged without it.
 `suggest_new` is recommendation-only. It records a cited proposal for a
 category the live taxonomy does not contain and makes the run `partial`; it
 never creates a category or subcategory row, writes an auto-match entry, or
-inserts the expense. A `parents_finance` proposal names a category only; choosing
-its fixed or variable main category is yours. Applying a suggestion is a manual decision.
+inserts the expense. Both databases propose a category and a subcategory; choosing a
+new subcategory's fixed or variable expense type is yours. Applying a
+suggestion is a manual decision.
 
 ### Cloud and proxy trust
 
-`anthropic/claude-haiku-4-5` and `singularity/gpt-6-luna` are
+`gpt-6-luna` and `glm-5.3-flash` are
 cloud models. Merchant names, amounts, and the live category list for the
 selected database leave the local network when an unknown transaction is
 categorized, and the derived merchant term leaves it during research. The

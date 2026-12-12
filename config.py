@@ -11,6 +11,9 @@ class Config:
     llm_api_key: str
     transaction_llm_model: str
     enriched_transaction_llm_model: str
+    enriched_transaction_llm_backup_model: str
+    enriched_transaction_llm_backup_base_url: str
+    enriched_transaction_llm_backup_api_key: str
     transaction_llm_timeout_seconds: float
     transaction_llm_mode: str
     debug: bool
@@ -27,16 +30,24 @@ class Config:
         self.llm_api_key = os.getenv("LLM_API_KEY", "")
         self.transaction_llm_model = os.getenv(
             "TRANSACTION_LLM_MODEL",
-            "singularity/gpt-6-luna",
+            "gpt-6-luna",
         )
         # The enriched path reads its own model so pinning the enriched default
         # never changes TRANSACTION_LLM_MODEL (V51).
         self.enriched_transaction_llm_model = os.getenv(
             "ENRICHED_TRANSACTION_LLM_MODEL",
-            "anthropic/claude-haiku-4-5",
+            "gpt-6-luna",
         )
         self.enriched_transaction_llm_backup_model = os.getenv(
             "ENRICHED_TRANSACTION_LLM_BACKUP_MODEL", ""
+        ).strip()
+        # The backup model may live on another provider, so it carries its own
+        # endpoint and key. A blank value keeps the primary provider.
+        self.enriched_transaction_llm_backup_base_url = os.getenv(
+            "ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL", ""
+        ).strip()
+        self.enriched_transaction_llm_backup_api_key = os.getenv(
+            "ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY", ""
         ).strip()
         timeout_value = os.getenv("TRANSACTION_LLM_TIMEOUT_SECONDS", "120")
         try:

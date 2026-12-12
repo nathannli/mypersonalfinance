@@ -13,15 +13,17 @@ import unittest
 from dataclasses import replace
 
 from services.llm_categorizer import (
-    ENRICHED_PROMPT_VERSION,
+    FINANCE_ENRICHED_PROMPT_VERSION,
     ENRICHED_RESPONSE_SCHEMA,
     ENRICHED_SCHEMA_VERSION,
-    ENRICHED_SYSTEM_PROMPT,
+    FINANCE_ENRICHED_SYSTEM_PROMPT,
     EnrichedAbstain,
     EnrichedSelect,
     EnrichedSuggestion,
     OpenCodexCategorizer,
     OpenCodexConfig,
+    PARENTS_ENRICHED_PROMPT_VERSION,
+    PARENTS_ENRICHED_SYSTEM_PROMPT,
     ResponseValidationError,
     allowed_citation_urls,
     build_enriched_request_bytes,
@@ -262,14 +264,18 @@ class TestEnrichedConstants(unittest.TestCase):
         from services.llm_categorizer import PROMPT_VERSION, SCHEMA_VERSION
 
         self.assertEqual(
-            ENRICHED_PROMPT_VERSION, "transaction-categorization-enriched-v4"
+            FINANCE_ENRICHED_PROMPT_VERSION, "transaction-categorization-enriched-v4"
         )
-        self.assertNotEqual(ENRICHED_PROMPT_VERSION, PROMPT_VERSION)
+        self.assertNotEqual(FINANCE_ENRICHED_PROMPT_VERSION, PROMPT_VERSION)
+        self.assertNotEqual(
+            FINANCE_ENRICHED_PROMPT_VERSION, PARENTS_ENRICHED_PROMPT_VERSION
+        )
         self.assertNotEqual(ENRICHED_SCHEMA_VERSION, SCHEMA_VERSION)
 
     def test_canonical_prompt_and_schema_bytes_are_stable(self):
         self.assertEqual(
-            canonical_enriched_prompt_bytes(), ENRICHED_SYSTEM_PROMPT.encode("utf-8")
+            canonical_enriched_prompt_bytes(),
+            FINANCE_ENRICHED_SYSTEM_PROMPT.encode("utf-8"),
         )
         first = canonical_enriched_response_schema_bytes()
         self.assertEqual(first, canonical_enriched_response_schema_bytes())
@@ -315,21 +321,21 @@ class TestEnrichedPromptIsInert(unittest.TestCase):
         messages = as_list(payload["messages"])
         system_content = as_dict(messages[0])["content"]
         user_content = as_dict(messages[1])["content"]
-        self.assertEqual(system_content, ENRICHED_SYSTEM_PROMPT)
+        self.assertEqual(system_content, FINANCE_ENRICHED_SYSTEM_PROMPT)
         self.assertNotIn(INJECTION, system_content)
         # The hostile text survives only as a JSON string value (V16).
         self.assertIn(INJECTION, user_content)
         self.assertIn(json.dumps(INJECTION), user_content)
 
     def test_system_prompt_declares_every_untrusted_surface(self):
-        prompt = ENRICHED_SYSTEM_PROMPT.lower()
+        prompt = FINANCE_ENRICHED_SYSTEM_PROMPT.lower()
         for surface in ("transaction fields", "taxonomy labels", "page text", "urls"):
             with self.subTest(surface=surface):
                 self.assertIn(surface, prompt)
         self.assertIn("untrusted", prompt)
 
     def test_system_prompt_encodes_versioned_category_precedents(self):
-        prompt = ENRICHED_SYSTEM_PROMPT.lower()
+        prompt = FINANCE_ENRICHED_SYSTEM_PROMPT.lower()
         for precedent in (
             "steam",
             "ticketmaster",
@@ -349,7 +355,7 @@ class TestEnrichedPromptIsInert(unittest.TestCase):
         self.assertIn("do not propose a narrower synonym", prompt)
 
     def test_system_prompt_requires_identity_and_purchase_type_confidence(self):
-        prompt = ENRICHED_SYSTEM_PROMPT.lower()
+        prompt = FINANCE_ENRICHED_SYSTEM_PROMPT.lower()
         self.assertIn("same-name or same-location match is not enough", prompt)
         self.assertIn("multi-purpose property", prompt)
         self.assertIn("abstain when merchant identity remains uncertain", prompt)
@@ -727,8 +733,18 @@ class TestEnrichedSuggestion(unittest.TestCase):
 
 
 PARENTS_CHOICES = [
-    {"category_id": 1, "category_name": "Groceries"},
-    {"category_id": 2, "category_name": "Eating Out"},
+    {
+        "subcategory_id": 4,
+        "category_id": 2,
+        "subcategory_name": "Groceries",
+        "category_name": "Food",
+    },
+    {
+        "subcategory_id": 23,
+        "category_id": 10,
+        "subcategory_name": "Cash & ATM",
+        "category_name": "Misc",
+    },
 ]
 
 
@@ -746,6 +762,8 @@ def parents_suggestion(**overrides) -> dict:
     payload = {
         "action": "suggest_new",
         "category_name": "Gadgets",
+        "subcategory_name": "Widgets",
+        "parent_category_id": None,
         "rationale": "The evidence describes a widget vendor with no matching choice.",
         "evidence_urls": [CATEGORY_URL],
     }
@@ -754,43 +772,76 @@ def parents_suggestion(**overrides) -> dict:
 
 
 class TestParentsProtocol(unittest.TestCase):
-    def test_request_uses_the_one_level_prompt_and_schema(self):
+    """parents_finance shares the schema but not finance's precedents."""
+
+    def test_request_uses_the_parents_prompt_and_shared_schema(self):
         payload = as_dict(
             build_enriched_request_payload(parents_context(), make_packet(), "m")
         )
         schema = as_dict(as_dict(payload["response_format"])["json_schema"])
         prompt = as_dict(as_list(payload["messages"])[0])["content"]
 
-        self.assertNotEqual(prompt, ENRICHED_SYSTEM_PROMPT)
-        self.assertNotEqual(schema["name"], ENRICHED_SCHEMA_VERSION)
-        self.assertNotIn("subcategory", json.dumps(schema))
+        self.assertEqual(prompt, PARENTS_ENRICHED_SYSTEM_PROMPT)
+        self.assertEqual(schema["name"], ENRICHED_SCHEMA_VERSION)
         self.assertEqual(
             canonical_enriched_prompt_bytes("parents_finance").decode(), prompt
         )
+        self.assertNotEqual(
+            canonical_enriched_prompt_bytes("parents_finance"),
+            canonical_enriched_prompt_bytes("finance"),
+        )
 
-    def test_prompt_carries_no_finance_taxonomy_or_precedent(self):
-        prompt = canonical_enriched_prompt_bytes("parents_finance").decode()
+    def test_parents_prompt_bytes_are_pinned(self):
+        self.assertEqual(
+            hashlib.sha256(
+                canonical_enriched_prompt_bytes("parents_finance")
+            ).hexdigest(),
+            "068dc359b364ce4ffe2ea8ac7e87f2fc2219ecc66df01ba46170556241c7a9cb",
+        )
 
-        for finance_text in (
-            "subcategory",
-            "parent_category_id",
-            "precedent",
-            "Shopping / Misc",
-            "Coding",
-            "Entertainment / Media",
-            "MSBILL",
-            "Chefs Hall",
-            "Moonshot",
-            "GEORGE",
-            "Well.ca",
+    def test_parents_prompt_drops_finance_only_precedents(self):
+        prompt = PARENTS_ENRICHED_SYSTEM_PROMPT.lower()
+
+        for finance_only in (
+            "coding / ai",
+            "shopping / misc",
+            "food / eating out",
+            "misc / subscriptions",
+            "entertainment / media",
+            "steam",
+            "bitwarden",
+            "cat cafe",
+            "chefs hall",
+            "moonshot",
+            "well.ca",
+            "george / verity / ivy",
         ):
-            with self.subTest(text=finance_text):
-                self.assertNotIn(finance_text, prompt)
+            with self.subTest(finance_only=finance_only):
+                self.assertNotIn(finance_only, prompt)
+
+        for shared in (
+            "untrusted",
+            "abstain when merchant identity remains uncertain",
+            "multi-purpose property",
+            "copy each evidence url exactly",
+            "never return a choice_id that was not offered",
+        ):
+            with self.subTest(shared=shared):
+                self.assertIn(shared, prompt)
+
+        for parents_only in (
+            "groceries",
+            "money transfers",
+            "cash & atm",
+            "chinese herbal medicine",
+        ):
+            with self.subTest(parents_only=parents_only):
+                self.assertIn(parents_only, prompt)
 
     def test_select_and_suggestion_parse(self):
         select = expect_select(
             parse_enriched_provider_content(
-                json.dumps(select_payload(choice_id=2)),
+                json.dumps(select_payload(choice_id=4)),
                 parents_context(),
                 make_packet(),
             )
@@ -801,19 +852,23 @@ class TestParentsProtocol(unittest.TestCase):
             )
         )
 
-        self.assertEqual(select.choice_id, 2)
-        self.assertIsNone(suggestion.subcategory_name)
+        self.assertEqual(select.choice_id, 4)
+        self.assertEqual(suggestion.subcategory_name, "Widgets")
         self.assertIsNone(suggestion.parent_category_id)
 
     def test_invalid_responses_are_rejected(self):
         for payload, reason in (
+            (parents_suggestion(extra="x"), UnresolvedReason.MALFORMED),
             (
-                parents_suggestion(subcategory_name="Widgets"),
-                UnresolvedReason.MALFORMED,
+                parents_suggestion(category_name="Food", parent_category_id=None),
+                UnresolvedReason.INVALID_CHOICE,
             ),
-            (parents_suggestion(parent_category_id=None), UnresolvedReason.MALFORMED),
             (
-                parents_suggestion(category_name=" GROCERIES "),
+                parents_suggestion(
+                    category_name="Food",
+                    subcategory_name="Groceries",
+                    parent_category_id=2,
+                ),
                 UnresolvedReason.INVALID_CHOICE,
             ),
             (select_payload(choice_id=11), UnresolvedReason.INVALID_CHOICE),
@@ -837,9 +892,12 @@ class TestParentsProtocol(unittest.TestCase):
         )
 
         key = categorizer._enriched_cache_key(parents_context(), packet)
+        finance_key = categorizer._enriched_cache_key(make_context(), packet)
 
-        self.assertNotIn(ENRICHED_PROMPT_VERSION, key)
-        self.assertNotIn(ENRICHED_SCHEMA_VERSION, key)
+        self.assertIn(PARENTS_ENRICHED_PROMPT_VERSION, key)
+        self.assertNotIn(FINANCE_ENRICHED_PROMPT_VERSION, key)
+        self.assertIn(ENRICHED_SCHEMA_VERSION, key)
+        self.assertNotEqual(key, finance_key)
 
 
 class TestEnrichedAbstain(unittest.TestCase):

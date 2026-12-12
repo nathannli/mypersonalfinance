@@ -171,9 +171,9 @@ class EnrichedGoldCase:
 
     Every enriched case binds an exact research packet hash plus that packet's
     schema and query versions (V30). A case with no packet identity is a
-    pre-packet case and is rejected rather than reused (V46). `parents_finance`
-    cases leave the subcategory and parent category null: its taxonomy is one
-    level.
+    pre-packet case and is rejected rather than reused (V46). A suggestion
+    case names a subcategory under its parent category; `parents_finance` is
+    two-level now, exactly like `finance`.
     """
 
     database: str
@@ -233,9 +233,9 @@ class EnrichedGoldCase:
             self.expected_category_name or ""
         ):
             return False
-        if normalize_context_text(
-            decision.subcategory_name or ""
-        ) != normalize_context_text(self.expected_subcategory_name or ""):
+        if normalize_context_text(decision.subcategory_name) != normalize_context_text(
+            self.expected_subcategory_name or ""
+        ):
             return False
         # Citations are an unordered evidence set; membership must match
         # exactly. Both sides are already validated for bounds and uniqueness.
@@ -426,19 +426,9 @@ def parse_enriched_gold_cases(document: Any, database: str) -> list[EnrichedGold
             category_name = _gold_name(
                 raw.get("expected_category_name"), "expected_category_name"
             )
-            if database == "parents_finance":
-                for field in (
-                    "expected_subcategory_name",
-                    "expected_parent_category_id",
-                ):
-                    if raw.get(field) is not None:
-                        raise ApprovalError(
-                            f"parents_finance gold case must not carry {field}"
-                        )
-            else:
-                subcategory_name = _gold_name(
-                    raw.get("expected_subcategory_name"), "expected_subcategory_name"
-                )
+            subcategory_name = _gold_name(
+                raw.get("expected_subcategory_name"), "expected_subcategory_name"
+            )
 
         cases.append(
             EnrichedGoldCase(

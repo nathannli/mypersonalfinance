@@ -9,8 +9,8 @@ gitignored seed, and asserts what the spec claims a rebuild proves:
          same id sequences, gaps included
 - V5/V24 the whole tree re-applies with 0 rows inserted and 0 errors
 - V13    zero `expenses` rows before any data restore
-- V15    every live `parents_finance.expenses.category_id` replayed into the
-         scratch copy resolves to the same category name as in live
+- V15    every live `parents_finance` expense replayed into the scratch copy
+         resolves to the same category/subcategory pair as in live
 - V22    `parents_finance.expenses` carries its `comments text` column
 - V23    every seeded table's sequence sits past its highest seeded id
 
@@ -55,17 +55,19 @@ FINANCE_FILES = (
     "substring_auto_match.sql",
 )
 PARENTS_TABLES = (
-    "main_category",
+    "expense_type",
     "categories",
+    "subcategories",
     "expenses",
-    "auto_match",
+    "merchant_name_auto_match",
     "substring_auto_match",
 )
 PARENTS_FILES = (
-    "main_category.sql",
+    "expense_type.sql",
     "categories.sql",
+    "subcategories.sql",
     "expenses.sql",
-    "auto_match.sql",
+    "merchant_name_auto_match.sql",
     "substring_auto_match.sql",
 )
 
@@ -119,8 +121,15 @@ def apply_tree(conn: psycopg.Connection, files: list) -> None:
 
 
 def column_shapes(conn: psycopg.Connection, tables: tuple[str, ...]) -> dict:
+    # By name, not ordinal: an `ALTER TABLE ADD COLUMN` appends, so a live
+    # table that gained a column after a rebuild keeps a different physical
+    # order. Column order carries no meaning here, and every query names its
+    # columns.
     with conn.cursor() as cur:
-        return {t: cur.execute(COLUMNS_QUERY, (t,)).fetchall() for t in tables}
+        return {
+            t: sorted(cur.execute(COLUMNS_QUERY, (t,)).fetchall(), key=lambda r: r[0])
+            for t in tables
+        }
 
 
 def ids(conn: psycopg.Connection, table: str) -> list[int]:
@@ -163,14 +172,15 @@ def sequence_guard(conn: psycopg.Connection, table: str) -> tuple[bool, str]:
 def replay_parents_expenses(
     live: psycopg.Connection, scratch: psycopg.Connection
 ) -> tuple[bool, str]:
-    """V15: every live expense id resolves to the same category name in scratch."""
+    """V15: every live expense resolves to the same pair of names in scratch."""
     with live.cursor() as cur:
-        pairs = cur.execute(
-            "select id, category_id from expenses order by id"
+        triples = cur.execute(
+            "select id, category_id, subcategory_id from expenses order by id"
         ).fetchall()
         live_resolved = cur.execute(
-            "select e.id, c.name from expenses e "
-            "join categories c on c.id = e.category_id order by e.id"
+            "select e.id, c.name, s.name from expenses e "
+            "join categories c on c.id = e.category_id "
+            "join subcategories s on s.id = e.subcategory_id order by e.id"
         ).fetchall()
 
     with scratch.cursor() as cur:
@@ -178,21 +188,25 @@ def replay_parents_expenses(
         # V13 keeps holding after this check.
         cur.execute(
             "create temp table replay_expenses "
-            "(id integer primary key, category_id integer not null)"
+            "(id integer primary key, category_id integer not null, "
+            "subcategory_id integer not null)"
         )
         cur.executemany(
-            "insert into replay_expenses (id, category_id) values (%s, %s)", pairs
+            "insert into replay_expenses (id, category_id, subcategory_id) "
+            "values (%s, %s, %s)",
+            triples,
         )
         scratch_resolved = cur.execute(
-            "select r.id, c.name from replay_expenses r "
-            "join categories c on c.id = r.category_id order by r.id"
+            "select r.id, c.name, s.name from replay_expenses r "
+            "join categories c on c.id = r.category_id "
+            "join subcategories s on s.id = r.subcategory_id order by r.id"
         ).fetchall()
 
     if len(scratch_resolved) != len(live_resolved):
         missing = len(live_resolved) - len(scratch_resolved)
         return (
             False,
-            f"{missing} live category_id value(s) do not exist in the scratch taxonomy",
+            f"{missing} live category/subcategory pair(s) do not exist in scratch",
         )
     if scratch_resolved != live_resolved:
         return (
@@ -201,7 +215,8 @@ def replay_parents_expenses(
         )
     return (
         True,
-        f"{len(pairs)} live expense ids replayed, every category name matches live",
+        f"{len(triples)} live expenses replayed, every category/subcategory "
+        "pair matches live",
     )
 
 

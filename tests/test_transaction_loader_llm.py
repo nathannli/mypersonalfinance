@@ -35,7 +35,7 @@ class TestTransactionLlmConfig(unittest.TestCase):
         self.assertEqual(config.llm_api_key, "")
         self.assertEqual(
             config.transaction_llm_model,
-            "singularity/gpt-6-luna",
+            "gpt-6-luna",
         )
         self.assertEqual(config.transaction_llm_timeout_seconds, 120.0)
         self.assertEqual(config.transaction_llm_mode, "shadow")
@@ -49,12 +49,10 @@ class TestTransactionLlmConfig(unittest.TestCase):
             with patch("config.load_dotenv"):
                 config = Config()
 
-        self.assertEqual(
-            config.enriched_transaction_llm_model, "anthropic/claude-haiku-4-5"
-        )
+        self.assertEqual(config.enriched_transaction_llm_model, "gpt-6-luna")
         self.assertEqual(
             config.transaction_llm_model,
-            "singularity/gpt-6-luna",
+            "gpt-6-luna",
         )
 
     def test_reads_the_enriched_model_override(self):
@@ -96,6 +94,25 @@ class TestTransactionLlmConfig(unittest.TestCase):
         self.assertEqual(config.transaction_llm_model, "provider/model")
         self.assertEqual(config.transaction_llm_timeout_seconds, 4.5)
         self.assertEqual(config.transaction_llm_mode, "write")
+
+    def test_reads_the_backup_endpoint_and_key(self):
+        environment = {
+            "ENRICHED_TRANSACTION_LLM_BACKUP_MODEL": "backup/model",
+            "ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL": "https://backup.example/v1",
+            "ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY": "backup-secret",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            with patch("config.load_dotenv"):
+                config = Config()
+
+        self.assertEqual(config.enriched_transaction_llm_backup_model, "backup/model")
+        self.assertEqual(
+            config.enriched_transaction_llm_backup_base_url,
+            "https://backup.example/v1",
+        )
+        self.assertEqual(
+            config.enriched_transaction_llm_backup_api_key, "backup-secret"
+        )
 
     def test_rejects_invalid_timeout_and_mode(self):
         for environment in (
@@ -144,6 +161,8 @@ class TestTransactionLoaderCliLlm(unittest.TestCase):
         )
         config = self.config()
         config.enriched_transaction_llm_backup_model = "backup-model"
+        config.enriched_transaction_llm_backup_base_url = "https://backup.example/v1"
+        config.enriched_transaction_llm_backup_api_key = "backup-secret"
         self.cli._validate_arguments = Mock()
         self.cli._build_file_list = Mock(return_value=["statement.csv"])
         self.cli._get_database_instance = Mock(return_value=Mock())
@@ -165,6 +184,10 @@ class TestTransactionLoaderCliLlm(unittest.TestCase):
         categorizer = processor_type.call_args.args[2]
         self.assertEqual(categorizer.config.model, "enriched-model")
         self.assertEqual(categorizer.enriched_backup.config.model, "backup-model")
+        self.assertEqual(
+            categorizer.enriched_backup.config.base_url, "https://backup.example/v1"
+        )
+        self.assertEqual(categorizer.enriched_backup.config.api_key, "backup-secret")
 
     def test_unapproved_write_mode_aborts_before_any_mutation(self):
         args = argparse.Namespace(

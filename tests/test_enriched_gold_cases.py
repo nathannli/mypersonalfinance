@@ -178,26 +178,27 @@ class TestEnrichedGoldParsing(unittest.TestCase):
 
     def parents_case(self, action: str, **overrides) -> dict:
         raw = copy_case(action)
-        raw.update(
-            database="parents_finance",
-            expected_subcategory_name=None,
-            expected_parent_category_id=None,
-        )
+        raw.update(database="parents_finance")
         raw.update(overrides)
         return raw
 
-    def test_parents_cases_use_the_same_fields_with_one_level(self):
+    def test_parents_cases_use_the_same_two_level_fields(self):
         for action in ("select", "suggest_new", "abstain"):
             with self.subTest(action=action):
                 case = parse_one(self.parents_case(action), "parents_finance")
                 self.assertEqual(case.database, "parents_finance")
-                self.assertIsNone(case.expected_subcategory_name)
+        self.assertEqual(
+            parse_one(
+                self.parents_case("suggest_new"), "parents_finance"
+            ).expected_subcategory_name,
+            "Sample Widgets",
+        )
 
     def test_parents_suggestion_matches_on_category_name_and_evidence(self):
         case = parse_one(self.parents_case("suggest_new"), "parents_finance")
         decision = EnrichedSuggestion(
             category_name=f" {case.expected_category_name.upper()} ",
-            subcategory_name=None,
+            subcategory_name=f" {case.expected_subcategory_name.upper()} ",
             parent_category_id=None,
             rationale="r",
             evidence_urls=case.expected_evidence_urls,
@@ -207,21 +208,8 @@ class TestEnrichedGoldParsing(unittest.TestCase):
         self.assertTrue(case.matches(decision))
         self.assertEqual(
             describe_enriched_decision(decision),
-            f"suggest_new:{decision.category_name}",
+            f"suggest_new:{decision.category_name}/{decision.subcategory_name}",
         )
-
-    def test_parents_cases_must_leave_the_second_level_null(self):
-        for field, value in (
-            ("expected_subcategory_name", "Widgets"),
-            ("expected_parent_category_id", 1),
-        ):
-            for action in ("select", "suggest_new", "abstain"):
-                with self.subTest(field=field, action=action):
-                    with self.assertRaises(ApprovalError):
-                        parse_one(
-                            self.parents_case(action, **{field: value}),
-                            "parents_finance",
-                        )
 
     def test_each_database_reads_only_its_own_cases(self):
         document = load_fixture()

@@ -49,12 +49,12 @@ SEED_SPECS: dict[str, tuple[SeedSpec, ...]] = {
         (
             "substring_auto_match",
             "parents_finance.substring_auto_match",
-            ("id", "substring", "merchant_category"),
+            ("id", "substring", "merchant_category", "merchant_subcategory"),
         ),
         (
-            "auto_match",
-            "parents_finance.auto_match",
-            ("id", "merchant_name", "merchant_category"),
+            "merchant_name_auto_match",
+            "parents_finance.merchant_name_auto_match",
+            ("id", "merchant_name", "merchant_category", "merchant_subcategory"),
         ),
     ),
 }

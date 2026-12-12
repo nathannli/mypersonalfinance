@@ -32,12 +32,28 @@ class WriteAuthorizers:
     use_backup_only: bool = False
 
 
+def backup_provider_endpoint(config: Config) -> tuple[str, str]:
+    """Resolve the backup model's own base URL and key.
+
+    The backup model can sit on a different provider, so it may name its own
+    endpoint through ``ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL`` and key
+    through ``ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY``. A blank value falls
+    back to the primary provider, so a same-provider backup needs no extra
+    configuration.
+    """
+    base_url = config.enriched_transaction_llm_backup_base_url or config.llm_base_url
+    api_key = config.enriched_transaction_llm_backup_api_key or config.llm_api_key
+    return base_url, api_key
+
+
 def build_categorizer(
     config: Config,
     write_authorizer: WriteAuthorizer | None = None,
     enriched_write_authorizer: EnrichedWriteAuthorizer | None = None,
     *,
     model: str | None = None,
+    base_url: str | None = None,
+    api_key: str | None = None,
 ) -> OpenCodexCategorizer:
     """Build a categorizer bound to the configured OpenCodex proxy.
 
@@ -45,18 +61,34 @@ def build_categorizer(
     unenriched ``TRANSACTION_LLM_MODEL``. The enriched path passes
     ``ENRICHED_TRANSACTION_LLM_MODEL`` so request bytes, cache identity, gold
     validation, and the approval fingerprint all bind one and the same model
-    (V51).
+    (V51). ``base_url`` and ``api_key`` override the primary provider; the
+    backup categorizer uses them to reach its own endpoint.
     """
     return OpenCodexCategorizer(
         OpenCodexConfig(
-            base_url=config.llm_base_url,
-            api_key=config.llm_api_key,
+            base_url=config.llm_base_url if base_url is None else base_url,
+            api_key=config.llm_api_key if api_key is None else api_key,
             model=config.transaction_llm_model if model is None else model,
             timeout_seconds=config.transaction_llm_timeout_seconds,
             mode=config.transaction_llm_mode,
         ),
         write_authorizer=write_authorizer,
         enriched_write_authorizer=enriched_write_authorizer,
+    )
+
+
+def build_backup_categorizer(
+    config: Config,
+    enriched_write_authorizer: EnrichedWriteAuthorizer | None,
+) -> OpenCodexCategorizer:
+    """Build the backup model's categorizer, on its own provider when it has one."""
+    base_url, api_key = backup_provider_endpoint(config)
+    return build_categorizer(
+        config,
+        enriched_write_authorizer=enriched_write_authorizer,
+        model=config.enriched_transaction_llm_backup_model,
+        base_url=base_url,
+        api_key=api_key,
     )
 
 
@@ -89,18 +121,21 @@ def enriched_write_authorizer_for(
     *,
     packet_resolver: Callable[[str], object],
     model: str | None = None,
+    base_url: str | None = None,
 ) -> EnrichedWriteAuthorizer | None:
     """Resolve the packet-bound write authorizer, failing closed (V33).
 
     Shadow mode returns ``None`` without reading the taxonomy, so a shadow run
-    never needs packet approval. The fingerprint binds the enriched model,
-    because that is the exact model this path calls (V51).
+    never needs packet approval. The fingerprint binds the enriched model and
+    the endpoint that serves it, because those are exactly what this path
+    calls (V51). ``base_url`` overrides the primary provider so a backup model
+    on another endpoint verifies against its own approval.
     """
     if config.transaction_llm_mode != "write":
         return None
     return authorize_enriched_write_mode(
         database=database,
-        base_url=config.llm_base_url,
+        base_url=config.llm_base_url if base_url is None else base_url,
         model=model or config.enriched_transaction_llm_model,
         choices_provider=choices_provider,
         packet_resolver=packet_resolver,
@@ -123,6 +158,7 @@ def write_authorizers_for(
     if database in SUPPORTED_DATABASES:
         backup = getattr(config, "enriched_transaction_llm_backup_model", "")
         if backup and backup != config.enriched_transaction_llm_model:
+            backup_base_url, _ = backup_provider_endpoint(config)
             try:
                 primary = enriched_write_authorizer_for(
                     config, database, choices_provider, packet_resolver=packet_resolver
@@ -135,6 +171,7 @@ def write_authorizers_for(
                         choices_provider,
                         packet_resolver=packet_resolver,
                         model=backup,
+                        base_url=backup_base_url,
                     ),
                     use_backup_only=True,
                 )
@@ -145,6 +182,7 @@ def write_authorizers_for(
                     choices_provider,
                     packet_resolver=packet_resolver,
                     model=backup,
+                    base_url=backup_base_url,
                 )
             except ApprovalError:
                 fallback = None

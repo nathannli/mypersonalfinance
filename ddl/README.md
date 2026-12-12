@@ -13,16 +13,16 @@ errors.
 | | |
 | --- | --- |
 | `ddl/common/` | database creation only |
-| `ddl/finance/`, `ddl/parents_finance/` | tracked schema plus taxonomy rows |
+| `ddl/finance/`, `ddl/parents_finance/` | tracked schema plus taxonomy rows (same six tables in both) |
 | `ddl/seed/` | **gitignored** merchant rows, generated from live |
 
 The split is not cosmetic. This repository is public, and a merchant row is a
-behavioural profile: the 207 exact-match and 127 substring rows in `finance`
-alone name insurers, dentists, a gym, a student-loan servicer, TCM and rehab
-providers, and specific neighbourhood grocers. So the tracked files carry
-`CREATE TABLE`, constraints, and the taxonomy, and nothing else. The taxonomy
-— categories, subcategories, `expense_type`, `main_category` — is generic, names
-no merchant, and stays committed.
+behavioural profile: the exact-match and substring rows in `finance` alone name
+insurers, dentists, a gym, a student-loan servicer, TCM and rehab providers, and
+specific neighbourhood grocers. So the tracked files carry `CREATE TABLE`,
+constraints, and the taxonomy, and nothing else. The taxonomy — categories,
+subcategories, `expense_type` — is generic, names no merchant, and stays
+committed.
 
 `ddl/seed/` is gitignored for the same reason `tests/test_private_*.py` already
 was. It is not a data-loss risk because it is regenerable: see below.
@@ -38,15 +38,13 @@ ddl/finance/            categories → expense_type → subcategories → expens
                         → merchant_name_auto_match → substring_auto_match
 ddl/seed/finance.*.sql
 
-ddl/parents_finance/    main_category → categories → expenses
-                        → auto_match → substring_auto_match
+ddl/parents_finance/    expense_type → categories → subcategories → expenses
+                        → merchant_name_auto_match → substring_auto_match
 ddl/seed/parents_finance.*.sql
 ```
 
 - `expense_type` before `subcategories`, which carries a foreign key to it.
 - `categories` before `subcategories` and `expenses`, same reason.
-- `main_category` before `parents_finance.categories`, which carries a foreign
-  key to it.
 - schema before seed. The seed files insert into tables the schema files
   create.
 
@@ -103,29 +101,38 @@ collide with a seeded primary key. Every seeded file ends with:
 SELECT setval(pg_get_serial_sequence('<table>', 'id'), (SELECT max(id) FROM <table>));
 ```
 
-`parents_finance.categories` also has live id gaps at 6 and 16. They are kept.
-4124 live expenses reference 21 distinct `category_id` values, and a densified
-1..22 re-seed would shift every id from 7 upward — `Household` (7) would become
-6, and every one of those expenses would report the wrong category with no
-constraint violated.
+`parents_finance.subcategories` also has live id gaps at 6, 15, 16 and 20.
+They are kept. 4607 live expenses reference 28 distinct `subcategory_id`
+values, and a densified 1..28 re-seed would shift every id above a gap —
+`Repairs & Renovations` (7) would become 6, and every one of those expenses
+would report the wrong subcategory with no constraint violated.
 
-## The two databases are not the same shape
+## The two databases share one shape
 
-`parents_finance` keeps its own naming on purpose: `main_category` → `categories`,
-two levels, no subcategory column. Its `auto_match` and `substring_auto_match`
-have no subcategory column, so their 2-column `UNIQUE` is correct there —
-`finance`'s are 3-column, also correct. Converging the two is a regression, not
-an improvement.
+Both databases have the same six tables and columns: `expense_type` →
+`categories` → `subcategories`, `expenses` carrying both `category_id` and
+`subcategory_id`, and the two rule tables carrying `merchant_category` and
+`merchant_subcategory`. `db/finance_base.py` serves both; a database subclass
+supplies only its taxonomy rows, merchant rules and policies.
 
-Their fixed/variable ids match:
+`parents_finance` holds 28 subcategory names under 10 top-level categories:
+20 inherited ids with clearer names, eight new names at ids 25-32, and two
+removed ids (15 and 20). The grouping is in
+`ddl/parents_finance/subcategories.sql`.
+
+The fixed/variable ids match, so a subcategory row copies across the two
+databases without mis-bucketing an expense:
 
 | | id 1 | id 2 |
 | --- | --- | --- |
 | `finance.expense_type` | `variable` | `fixed` |
-| `parents_finance.main_category` | `variable` | `fixed` |
+| `parents_finance.expense_type` | `variable` | `fixed` |
 
 `parents_finance` carried the opposite order (1 `Fixed`, 2 `Variable`) until
-`scripts/one-time/migrate_parents_main_category_swap.py` flipped it.
+`scripts/one-time/migrate_parents_main_category_swap.py` flipped it, and
+`scripts/one-time/migrate_parents_two_level_taxonomy.py` later renamed the table
+to `expense_type` and split the old `categories` into `categories` and
+`subcategories`.
 
 ## Verifying
 
@@ -146,8 +153,8 @@ the tracked tree plus the generated seed, and asserts parity with live:
 column-for-column across all 11 tables, id sequences including the 6 and 16
 gaps, `expenses` empty, `parents_finance.expenses.comments` present, every
 seeded sequence past its max id, the whole tree re-applied with 0 rows inserted
-and 0 errors, and every live `parents_finance` `category_id` replayed into the
-scratch copy resolving to the same category name. It then drops both scratch
+and 0 errors, and every live `parents_finance` expense replayed into the scratch
+copy resolving to the same category/subcategory pair. It then drops both scratch
 databases and never writes to live:
 
 ```sh

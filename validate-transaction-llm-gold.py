@@ -21,13 +21,13 @@ from decimal import Decimal
 from functools import partial
 
 from config import Config
-from db.my_finance import MyFinanceDB
+from db.my_finance import MyFinanceDB, finance_reference_choice
 from db.parents_finance import ParentsFinanceDB
 from services.deterministic_categorization import (
     DeterministicOutcome,
     DeterministicResolution,
+    find_named_subcategory_choice,
     resolve_deterministic_choice,
-    resolve_parents_choice,
 )
 from services.enriched_categorization import resolve_approved_packet
 from services.gold_validator import (
@@ -131,7 +131,9 @@ def _run_enriched(
         # auto_match count too.
         rule_spellings = defaultdict(set)
         if parents:
-            for (merchant,) in database.select("SELECT merchant_name FROM auto_match"):
+            for (merchant,) in database.select(
+                "SELECT merchant_name FROM merchant_name_auto_match"
+            ):
                 rule_spellings[normalize_context_text(merchant)].add(merchant)
 
         def resolve_parents_rule(case):
@@ -142,13 +144,16 @@ def _run_enriched(
                 (merchant,) = spellings
                 lookup = partial(database.get_auto_match_category, merchant)
             else:
-                lookup = partial(
-                    database.get_substring_auto_match_category, case.merchant
-                )
-            return resolve_parents_choice(
-                cc_category=case.statement_category,
+                lookup = partial(database.get_auto_match_category, case.merchant)
+            statement_choice = (
+                partial(find_named_subcategory_choice, choices, case.statement_category)
+                if case.statement_category
+                else None
+            )
+            return resolve_deterministic_choice(
                 choices=choices,
-                auto_match=lookup,
+                reference_choice=lookup,
+                statement_choice=statement_choice,
             )
 
         def resolve_rule(case):
@@ -157,12 +162,15 @@ def _run_enriched(
                 return DeterministicResolution(DeterministicOutcome.NO_MATCH)
             (merchant,) = matches
             return resolve_deterministic_choice(
-                card_type="amex",
-                cc_category=None,
                 choices=choices,
-                merchant=merchant,
-                amount=Decimal(case.amount_minor_units).scaleb(-2),
-                auto_match=lambda: database.get_auto_match_category(merchant),
+                reference_choice=partial(
+                    finance_reference_choice,
+                    card_type="amex",
+                    cc_category=None,
+                    merchant=merchant,
+                    amount=Decimal(case.amount_minor_units).scaleb(-2),
+                    auto_match=lambda: database.get_auto_match_category(merchant),
+                ),
             )
 
         completed = [0, 0, 0]

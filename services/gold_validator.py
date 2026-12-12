@@ -259,10 +259,7 @@ def run_enriched_pass(
         if resolve_rule is not None:
             rule = resolve_rule(case)
             if rule.outcome != DeterministicOutcome.NO_MATCH:
-                id_field = (
-                    "subcategory_id" if case.database == "finance" else "category_id"
-                )
-                choice_id = rule.choice[id_field] if rule.choice else None
+                choice_id = rule.choice["subcategory_id"] if rule.choice else None
                 checked = EnrichedCaseResult(
                     case.fingerprint,
                     choice_id is not None

@@ -28,9 +28,9 @@ Eight sections:
 - **stale allowlist entries** — allowlist entries that match no unruled row any
   more, usually because a rule or a recategorization removed the merchant.
 - **dead subcategories** — taxonomy pairs with no rules and no expenses. A pair,
-  not a subcategory name: `Misc / Misc` and `Shopping / Misc` share the name
-  `Misc`, so a name-only check marks one live bucket dead as soon as the other
-  has rows.
+  not a subcategory name: `Misc / Other` and `Entertainment / Other` share the
+  name `Other`, so a name-only check marks one live bucket dead as soon as the
+  other has rows.
 - **broken rules** — rules naming a (category, subcategory) pair the live
   taxonomy lacks. These can never fire; they are a defect, not a statistic.
 - **Misc composition** — what the two catch-all buckets actually hold.
@@ -76,7 +76,7 @@ DATABASE = "finance"
 UNRULED_MIN_ROWS = 3
 ALLOWLIST_VERSION = 1
 ALLOWLIST_PATH = repo_root() / ".categorization-accepted-unruled.json"
-MISC_BUCKETS = (("Misc", "Misc"), ("Shopping", "Misc"))
+MISC_BUCKETS = (("Misc", "Other"), ("Shopping", "Misc"))
 REIMBURSEMENT_CATEGORY = "Full Reimburse"
 TRAVEL_CATEGORY = "Travel"
 
