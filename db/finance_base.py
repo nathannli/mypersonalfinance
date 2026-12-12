@@ -9,6 +9,7 @@ import polars as pl
 from db.base import PostgresDB
 from services.deterministic_categorization import (
     DeterministicOutcome,
+    DeterministicResolution,
     find_exact_auto_match,
     find_substring_auto_match,
     resolve_deterministic_choice,
@@ -138,6 +139,34 @@ class TwoLevelFinanceDB(PostgresDB):
         """
         return auto_match()
 
+    def resolve_deterministic(
+        self,
+        choices: list[dict[str, object]],
+        *,
+        merchant: str,
+        amount: object,
+        card_type: str = "",
+        cc_category: str | None = None,
+    ) -> DeterministicResolution:
+        """Resolve one row through this database's own statement and rule policy.
+
+        The loader and the gold validator both call this, so a card-specific,
+        gift-card or statement-category rule has exactly one implementation
+        (V1). Callers vary only in the spelling and card type they supply.
+        """
+        return resolve_deterministic_choice(
+            choices=choices,
+            reference_choice=partial(
+                self.reference_choice,
+                card_type=card_type,
+                cc_category=cc_category,
+                merchant=merchant,
+                amount=amount,
+                auto_match=partial(self.get_auto_match_category, merchant),
+            ),
+            statement_choice=self.statement_choice(choices, cc_category),
+        )
+
     def _duplicate_before_matching(self, date: date, merchant: str) -> bool:
         """A database-specific duplicate check that precedes any matching."""
         return False
@@ -235,18 +264,12 @@ class TwoLevelFinanceDB(PostgresDB):
             )
 
         choices = self.get_categorization_choices()
-        auto_match = partial(self.get_auto_match_category, merchant)
-        deterministic = resolve_deterministic_choice(
-            choices=choices,
-            reference_choice=partial(
-                self.reference_choice,
-                card_type=card_type,
-                cc_category=cc_category,
-                merchant=merchant,
-                amount=cost,
-                auto_match=auto_match,
-            ),
-            statement_choice=self.statement_choice(choices, cc_category),
+        deterministic = self.resolve_deterministic(
+            choices,
+            merchant=merchant,
+            amount=cost,
+            card_type=card_type,
+            cc_category=cc_category,
         )
         if deterministic.outcome is DeterministicOutcome.INVALID_MAPPING:
             # V44: a stale or ambiguous mapping is surfaced deterministically,

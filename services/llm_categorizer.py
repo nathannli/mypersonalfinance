@@ -21,6 +21,7 @@ from services.transaction_categorization import (
     CategorizationResult,
     ProviderAction,
     UnresolvedReason,
+    normalize_context_text,
 )
 
 
@@ -684,8 +685,7 @@ def _protocol_prose(value: object, field: str, limit: int) -> str:
 
 def _comparison_key(value: str) -> str:
     """Casefolded name used only for taxonomy comparison, never for output."""
-    normalized = unicodedata.normalize("NFKC", value).replace("\xa0", " ")
-    return " ".join(normalized.split()).strip().casefold()
+    return normalize_context_text(value)
 
 
 def _validated_citations(value: object, packet: ResearchPacket) -> tuple[str, ...]:

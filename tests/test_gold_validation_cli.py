@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from db.parents_finance import ParentsFinanceDB
 from services.gold_validator import (
     EnrichedPassResult,
     EnrichedValidationResult,
@@ -385,8 +386,12 @@ def parents_case(merchant, choice_id, statement_category=None):
     )
 
 
-class ParentsReplayDB:
-    """Rules are keyed by the exact raw spelling, as in the live table."""
+class ParentsReplayDB(ParentsFinanceDB):
+    """Rules are keyed by the exact raw spelling, as in the live table.
+
+    It inherits the database's own statement and reference rules, so the replay
+    exercises the production resolution path rather than a copy of it.
+    """
 
     expenses: list = []
     exact: dict = {}
