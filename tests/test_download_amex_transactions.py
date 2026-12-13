@@ -91,7 +91,7 @@ class TestDownloadAmexTransactions(unittest.TestCase):
 
             self.assertEqual(
                 command,
-                "uv run --frozen python load-transactions.py --type amex --filepath "
+                "uv run --frozen python -m scripts.load_transactions --type amex --filepath "
                 f"'{path}' --database finance",
             )
 

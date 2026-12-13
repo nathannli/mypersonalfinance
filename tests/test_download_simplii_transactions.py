@@ -92,7 +92,7 @@ class TestDownloader(unittest.TestCase):
         )
         output = "\n".join(logs.output)
         self.assertIn(
-            "uv run --frozen python load-transactions.py --type simplii_visa "
+            "uv run --frozen python -m scripts.load_transactions --type simplii_visa "
             f"--filepath '{saved}' --database finance",
             output,
         )
@@ -115,7 +115,7 @@ class TestDownloader(unittest.TestCase):
                     Path(directory), "parents_finance", "debit", date(2026, 9, 1)
                 )
         self.assertIn(
-            f"uv run --frozen python load-transactions.py --type simplii_debit "
+            f"uv run --frozen python -m scripts.load_transactions --type simplii_debit "
             f"--filepath {saved} --database parents_finance",
             "\n".join(logs.output),
         )

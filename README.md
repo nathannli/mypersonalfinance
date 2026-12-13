@@ -32,7 +32,7 @@ recipient can have different purposes. Each answer saves that expense immediatel
 Already loaded expenses are skipped. Merchant auto-match rules stay unchanged.
 
 ```sh
-uv run --frozen python categorize-etransfers.py --filepath ~/Downloads/ws-debit.csv
+uv run --frozen python -m scripts.categorize_etransfers --filepath ~/Downloads/ws-debit.csv
 # Or use --folder ~/Downloads/wealthsimple/ for overlapping exports.
 ```
 
@@ -46,7 +46,7 @@ For an agent, ask: “Categorize my e-transfers from this statement; ask me what
 each transaction was for.” The agent should run the read-only queue command:
 
 ```sh
-uv run --frozen python categorize-etransfers.py --filepath ~/Downloads/ws-debit.csv --list
+uv run --frozen python -m scripts.categorize_etransfers --filepath ~/Downloads/ws-debit.csv --list
 ```
 
 Its JSON contains `transactions` (ID, date, merchant, signed cost) and live
@@ -56,7 +56,7 @@ subcategory; clarify ambiguous answers. Never infer purpose from a recipient or
 research the transfer. Save each answered transaction with:
 
 ```sh
-uv run --frozen python categorize-etransfers.py --filepath ~/Downloads/ws-debit.csv \
+uv run --frozen python -m scripts.categorize_etransfers --filepath ~/Downloads/ws-debit.csv \
   --transaction <transaction_id> --subcategory <subcategory_id>
 ```
 
@@ -73,7 +73,7 @@ manual context: Interac e-transfers and descriptors containing `e-tfr`,
 matches is loaded by the rule, not held.
 
 ```sh
-uv run --frozen python categorize-etransfers.py --database parents_finance \
+uv run --frozen python -m scripts.categorize_etransfers --database parents_finance \
   --type td_debit --filepath ~/Downloads/td-debit.csv --list
 ```
 
@@ -85,7 +85,7 @@ uv run ruff check
 uv run ruff format --check
 ```
 
-1049 tests, all offline: no database, no network. CI runs the same two gates on
+1057 tests, all offline: no database, no network. CI runs the same two gates on
 Python 3.13 — `pre-commit` and the full unit suite — so a red test fails the PR.
 
 Note the discovery form. `tests/` is not a package, so
@@ -96,8 +96,8 @@ Note the discovery form. `tests/` is not a package, so
 Load card or bank transactions from files:
 
 ```sh
-uv run --frozen python load-transactions.py --type cibc_mc --filepath statement.csv --database finance
-uv run --frozen python load-transactions.py --type cibc_mc --folder statements/ --database finance
+uv run --frozen python -m scripts.load_transactions --type cibc_mc --filepath statement.csv --database finance
+uv run --frozen python -m scripts.load_transactions --type cibc_mc --folder statements/ --database finance
 ```
 
 `--type` comes from the registry in `sources/registry.py`:
@@ -110,8 +110,8 @@ Load Wealthsimple transactions from a CSV written by the Wealthsimple
 downloader (see [downloading Wealthsimple transactions](#downloading-wealthsimple-transactions)):
 
 ```sh
-uv run --frozen python load-transactions.py --type ws_debit --filepath ws-debit.csv --database finance
-uv run --frozen python load-transactions.py --type ws_credit --filepath ws-credit.csv --database finance
+uv run --frozen python -m scripts.load_transactions --type ws_debit --filepath ws-debit.csv --database finance
+uv run --frozen python -m scripts.load_transactions --type ws_credit --filepath ws-credit.csv --database finance
 ```
 
 ## database rebuild
@@ -162,7 +162,7 @@ After authentication, automation navigates `Statement` → `Export Statement
 Data` → `Go to Statement Activity`, dismisses the first-run welcome dialog when
 present, opens `Download`, selects CSV, retrieves the session download archive,
 moves the single CSV into `--output-dir`, validates it through `AmexStatement`,
-and prints the exact `load-transactions.py` command. Run that command
+and prints the exact `python -m scripts.load_transactions` command. Run that command
 separately when ready to load.
 
 Security boundaries:
@@ -230,7 +230,7 @@ uv run --frozen python -m scripts.download_wealthsimple_transactions \
 oldest transaction date to keep; pick a date that overlaps the last load, and the
 loader's `(date, merchant, cost)` duplicate check skips rows already loaded. The
 downloader writes `ws-<account>-<since>-<today>.csv`, validates it through the
-`ws_debit` or `ws_credit` parser, and prints the exact `load-transactions.py`
+`ws_debit` or `ws_credit` parser, and prints the exact `python -m scripts.load_transactions`
 command. It never connects to PostgreSQL or runs the loader.
 
 Login is unattended. After the password, Wealthsimple offers a passkey for about
@@ -304,7 +304,7 @@ applied in the export form, which offers an explicit From/To date range. The
 downloader selects the account, chooses `All within date range` and
 `Spreadsheet (CSV)`, triggers the export, moves the file into `--output-dir`,
 validates it through the `simplii_visa` or `simplii_debit` parser, and prints the
-exact `load-transactions.py` command. It never connects to PostgreSQL or runs the
+exact `python -m scripts.load_transactions` command. It never connects to PostgreSQL or runs the
 loader.
 
 That form is the only CSV route: the account detail and Transaction History pages
@@ -381,7 +381,7 @@ in the account's date filter. The Visa exports one statement period at a time, s
 the run downloads every period that overlaps the range, then merges them. Rows are
 kept only when dated inside `--since` to `--until`, because a statement period can
 start before `--since`. The downloader validates the file through the `td_debit` or
-`td_visa` parser and prints the exact `load-transactions.py` command. It never
+`td_visa` parser and prints the exact `python -m scripts.load_transactions` command. It never
 connects to PostgreSQL or runs the loader.
 
 `td_debit` skips transfers, e-transfers, bill and card payments, ATM and mobile
@@ -457,7 +457,7 @@ time from the transactions page, so the run downloads every month that overlaps
 the range (including `Current transactions`), then merges them. Rows are kept
 only when dated inside `--since` to `--until`, because a statement month can
 start before `--since`. The downloader validates the file through the `rogers`
-parser and prints the exact `load-transactions.py` command. It never connects to
+parser and prints the exact `python -m scripts.load_transactions` command. It never connects to
 PostgreSQL or runs the loader.
 
 Rogers saves every export as `transactions.csv` in the browser's own download
@@ -594,7 +594,7 @@ a rejected or expired code ends it, and the next attempt is a fresh run.
 ## LLM transaction categorization
 
 Unknown transactions are categorized by an LLM instead of an interactive
-prompt, so `load-transactions.py` finishes without user input. Existing deterministic matching (card category rules, exact
+prompt, so `scripts.load_transactions` finishes without user input. Existing deterministic matching (card category rules, exact
 merchant auto-match, substring auto-match; a `parents_finance` substring rule of
 five characters or fewer must match a whole word) always runs first and always wins; a
 matched transaction makes no provider request.
@@ -643,8 +643,8 @@ Changing a URL or a model invalidates that endpoint's approval and needs a fresh
 three-pass gate:
 
 ```sh
-uv run --frozen python validate-transaction-llm-gold.py --database finance --enriched
-uv run --frozen python validate-transaction-llm-gold.py --database finance --enriched --backup
+uv run --frozen python -m scripts.validate_transaction_llm_gold --database finance --enriched
+uv run --frozen python -m scripts.validate_transaction_llm_gold --database finance --enriched --backup
 ```
 
 The second command validates the backup model on its own endpoint. It needs a
@@ -662,17 +662,17 @@ research, review and load commands (review defaults to `finance`). A merchant
 seen by both databases is researched and reviewed once for each. Rows held for
 manual context are never researched or sent to the model.
 
-1. Research: `uv run --frozen python research-transaction-merchants.py --type amex
+1. Research: `uv run --frozen python -m scripts.research_transaction_merchants --type amex
    --folder ~/Downloads/amex/ --database finance` discovers
    current deterministic unknowns, queries TinyFish once per merchant, and
    writes a pending packet per merchant. Add `--refresh` to re-research a
    merchant whose evidence changed.
-2. Review: `review-transaction-research.py [--database parents_finance]` lists
+2. Review: `python -m scripts.review_transaction_research [--database parents_finance]` lists
    pending packets and records
    `--approve <packet_id>` or `--reject <packet_id> --reason <text>` offline.
    Approval binds the exact `packet_sha256`; a successful refresh returns the
    packet to pending.
-3. Load: `uv run --frozen python load-transactions.py --type amex --folder
+3. Load: `uv run --frozen python -m scripts.load_transactions --type amex --folder
    ~/Downloads/amex/ --database finance` consumes only
    approved packets. A `suggest_new` result is recorded for review, never
    inserted.
@@ -684,7 +684,7 @@ packet reaches the load path only after a human approves its exact hash.
 
 ### TinyFish research limits and privacy
 
-`research-transaction-merchants.py` is the only entry point that reads
+`scripts.research_transaction_merchants` is the only entry point that reads
 `TINYFISH_API_KEY`; it loads the repository `.env` at startup. Transaction load,
 Excel load, cron, and gold validation never read that key and make zero TinyFish
 requests, so they run unchanged without it.
@@ -791,9 +791,9 @@ passing validation runs:
 Validate the protocol you are approving:
 
 ```sh
-uv run --frozen python validate-transaction-llm-gold.py --database finance --enriched
-uv run --frozen python validate-transaction-llm-gold.py --database finance --enriched --backup
-uv run --frozen python validate-transaction-llm-gold.py --database parents_finance --enriched
+uv run --frozen python -m scripts.validate_transaction_llm_gold --database finance --enriched
+uv run --frozen python -m scripts.validate_transaction_llm_gold --database finance --enriched --backup
+uv run --frozen python -m scripts.validate_transaction_llm_gold --database parents_finance --enriched
 ```
 
 `--backup` validates the backup model on its own endpoint and records that

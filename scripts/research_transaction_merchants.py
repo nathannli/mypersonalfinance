@@ -10,10 +10,10 @@ This CLI writes no expense, category, subcategory, deletion, or auto-match
 rows and makes no LLM request (V4).
 
 Usage:
-    python research-transaction-merchants.py --type amex \
+    python -m scripts.research_transaction_merchants --type amex \
         --filepath ~/Downloads/amex/amex-latest.csv --database finance
 
-    python research-transaction-merchants.py --type amex \
+    python -m scripts.research_transaction_merchants --type amex \
         --folder ~/Downloads/amex/ --database finance --refresh
 """
 
@@ -64,7 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.epilog = f"""
 Two-phase workflow: this command calls TinyFish and freezes evidence;
-load-transactions.py only reads frozen packets.
+`scripts/load_transactions.py` only reads frozen packets.
 
 Requires {TINYFISH_API_KEY_ENV} in the repository .env. Each database keeps its
 own packets and review decisions.
@@ -72,11 +72,11 @@ own packets and review decisions.
 Usage Examples:
 
   Research every unresolved merchant in a folder:
-    python research-transaction-merchants.py --type amex \\
+    python -m scripts.research_transaction_merchants --type amex \\
         --folder ~/Downloads/amex/ --database finance
 
   Re-research and replace existing packets:
-    python research-transaction-merchants.py --type amex \\
+    python -m scripts.research_transaction_merchants --type amex \\
         --folder ~/Downloads/amex/ --database finance --refresh
 """
     parser.add_argument(
@@ -240,7 +240,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         for merchant in manual:
             print(f"  - {merchant}")
         print(
-            "Categorize each transfer with: python categorize-etransfers.py"
+            "Categorize each transfer with: python -m scripts.categorize_etransfers"
             f"{database_flag} (same --type and statement inputs)"
         )
 
@@ -271,7 +271,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"\n{coverage_line(packet_ids, args.database)}")
     if summary.status is not ResearchRunStatus.FAILED:
         print(
-            f"\nReview with: python review-transaction-research.py{database_flag} "
+            f"\nReview with: python -m scripts.review_transaction_research{database_flag} "
             "(approve or reject each exact packet hash before it can be used)"
         )
     print(f"{RECORD_SEPARATOR}")

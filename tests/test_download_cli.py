@@ -174,7 +174,7 @@ class TestDownloadCli(unittest.TestCase):
                 self.assertEqual(code, 0, output)
                 self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
                 self.assertIn(
-                    "Load manually: uv run --frozen python load-transactions.py "
+                    "Load manually: uv run --frozen python -m scripts.load_transactions "
                     f"--type {bank.card_type} --filepath {target} "
                     "--database parents_finance",
                     output,

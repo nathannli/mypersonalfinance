@@ -144,7 +144,7 @@ class TestDownloader(unittest.TestCase):
         self.assertIn(command, "\n".join(logs.output))
         self.assertTrue(
             command.startswith(
-                "uv run --frozen python load-transactions.py --type ws_credit "
+                "uv run --frozen python -m scripts.load_transactions --type ws_credit "
             ),
             command,
         )

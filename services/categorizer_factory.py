@@ -1,6 +1,6 @@
 """Shared construction of the transaction categorizer.
 
-`load-transactions.py` builds the categorizer here so write-mode gating and
+`scripts/load_transactions.py` builds the categorizer here so write-mode gating and
 provider configuration have exactly one implementation.
 """
 
