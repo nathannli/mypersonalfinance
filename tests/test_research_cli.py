@@ -8,16 +8,16 @@ and the database are replaced.
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import io
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from scripts import research_transaction_merchants as research_cli
+from scripts import review_transaction_research as review_cli
 from services import research_runner as research_runner_module
 from services.research_packets import (
     FetchedPage,
@@ -33,21 +33,6 @@ from services.tinyfish_research import ResearchNoResultsError
 
 WORKTREE_ROOT = Path(__file__).resolve().parents[1]
 SEARCH_URL = "https://acme.example/about"
-
-
-def load_cli_module(name: str, filename: str):
-    spec = importlib.util.spec_from_file_location(name, WORKTREE_ROOT / filename)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-research_cli = load_cli_module(
-    "research_cli_under_test", "research-transaction-merchants.py"
-)
-review_cli = load_cli_module("review_cli_under_test", "review-transaction-research.py")
 
 CHOICES = [
     {
@@ -284,7 +269,7 @@ class TestResearchCliGuardRails(ResearchCliTestCase):
         source = (WORKTREE_ROOT / "config.py").read_text(encoding="utf-8")
         self.assertNotIn("TINYFISH", source)
         research_source = (
-            WORKTREE_ROOT / "research-transaction-merchants.py"
+            WORKTREE_ROOT / "scripts" / "research_transaction_merchants.py"
         ).read_text(encoding="utf-8")
         self.assertIn("load_dotenv", research_source)
         self.assertIn("TINYFISH_API_KEY_ENV", research_source)
@@ -495,7 +480,9 @@ class TestParentsResearchCli(ResearchCliTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(self.client.search_calls), 1)
         self.assertIn("  - chq#12", output)
-        self.assertIn("categorize-etransfers.py --database parents_finance", output)
+        self.assertIn(
+            "scripts.categorize_etransfers --database parents_finance", output
+        )
         self.assertIn("--database parents_finance", output.split("Review with:")[1])
         self.assertIn("pending review 1", output)
         self.assertEqual(
@@ -696,9 +683,9 @@ class TestReviewCli(ReviewCliTestCase):
 
         import ast
 
-        source = (WORKTREE_ROOT / "review-transaction-research.py").read_text(
-            encoding="utf-8"
-        )
+        source = (
+            WORKTREE_ROOT / "scripts" / "review_transaction_research.py"
+        ).read_text(encoding="utf-8")
         modules: set[str] = set()
         for node in ast.walk(ast.parse(source)):
             if isinstance(node, ast.Import):

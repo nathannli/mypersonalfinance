@@ -1,11 +1,10 @@
 """T13 tests: the production gold-validation entry point.
 
-Network-free. Drives validate-transaction-llm-gold.py main() with the
+Network-free. Drives scripts/validate_transaction_llm_gold.py main() with the
 real run_validation/write_approval_record logic and fake categorizers,
 using the tracked synthetic fixture only (V10, V30).
 """
 
-import importlib.util
 import io
 import json
 import tempfile
@@ -17,6 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from db.parents_finance import ParentsFinanceDB
+from scripts import validate_transaction_llm_gold as runner
 from services.gold_validator import (
     EnrichedPassResult,
     EnrichedValidationResult,
@@ -42,25 +42,12 @@ from services.transaction_llm_approval import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = REPO_ROOT / "validate-transaction-llm-gold.py"
+MODULE_PATH = REPO_ROOT / "scripts" / "validate_transaction_llm_gold.py"
 FIXTURE = json.loads(
     (
         REPO_ROOT / "tests" / "fixtures" / "transaction_llm_gold_synthetic.json"
     ).read_text(encoding="utf-8")
 )
-
-
-def load_runner():
-    spec = importlib.util.spec_from_file_location(
-        "validate_transaction_llm_gold", MODULE_PATH
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-runner = load_runner()
 
 
 def fake_db(taxonomy_rows):

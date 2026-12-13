@@ -20,13 +20,13 @@ the evidence is judged against the purchase that prompted it. Those flags are
 optional and change no decision: they only add context to the printed packet.
 
 Usage:
-    python review-transaction-research.py
-    python review-transaction-research.py --interactive
-    python review-transaction-research.py --type amex --folder ~/Downloads/amex/
-    python review-transaction-research.py --list
-    python review-transaction-research.py --approve <packet_id>
-    python review-transaction-research.py --reject <packet_id> --reason "wrong company"
-    python review-transaction-research.py --suggestions
+    python -m scripts.review_transaction_research
+    python -m scripts.review_transaction_research --interactive
+    python -m scripts.review_transaction_research --type amex --folder ~/Downloads/amex/
+    python -m scripts.review_transaction_research --list
+    python -m scripts.review_transaction_research --approve <packet_id>
+    python -m scripts.review_transaction_research --reject <packet_id> --reason "wrong company"
+    python -m scripts.review_transaction_research --suggestions
 """
 
 from __future__ import annotations
@@ -71,23 +71,23 @@ A packet must be approved here before transaction loading may use it.
 Usage Examples:
 
   List packets awaiting review:
-    python review-transaction-research.py
+    python -m scripts.review_transaction_research
 
   Walk pending packets one at a time and record each decision:
-    python review-transaction-research.py --interactive
+    python -m scripts.review_transaction_research --interactive
 
   Show the transaction dates behind each merchant while reviewing:
-    python review-transaction-research.py --interactive \\
+    python -m scripts.review_transaction_research --interactive \\
         --type amex --folder ~/Downloads/amex/
 
   List recorded category suggestions:
-    python review-transaction-research.py --suggestions
+    python -m scripts.review_transaction_research --suggestions
 
   Approve one exact packet:
-    python review-transaction-research.py --approve <packet_id>
+    python -m scripts.review_transaction_research --approve <packet_id>
 
   Reject one exact packet:
-    python review-transaction-research.py --reject <packet_id> \\
+    python -m scripts.review_transaction_research --reject <packet_id> \\
         --reason "evidence is about a different company"
 """,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -332,7 +332,9 @@ def list_packets(
 ) -> int:
     packet_ids = list_packet_ids(database=database)
     if not packet_ids:
-        print("No research packets found. Run research-transaction-merchants.py first.")
+        print(
+            "No research packets found. Run python -m scripts.research_transaction_merchants first."
+        )
         return 0
 
     pending, counts, warnings = collect_packets(database)
@@ -350,7 +352,7 @@ def list_packets(
         render_packet(
             packet, index=index, merchant_dates=merchant_dates, database=database
         )
-    command = f"python review-transaction-research.py{database_flag(database)}"
+    command = f"python -m scripts.review_transaction_research{database_flag(database)}"
     print(
         f"Walk them one at a time with: {command} --interactive\n"
         f"Approve with: {command} --approve <packet_id>\n"
@@ -382,7 +384,9 @@ def review_interactively(
 
     packet_ids = list_packet_ids(database=database)
     if not packet_ids:
-        print("No research packets found. Run research-transaction-merchants.py first.")
+        print(
+            "No research packets found. Run python -m scripts.research_transaction_merchants first."
+        )
         return 0
 
     pending, counts, warnings = collect_packets(database)
@@ -503,7 +507,7 @@ def load_for_review(packet_id: str, database: str = "finance") -> ResearchPacket
     if packet.is_stale():
         raise ValueError(
             "this packet was written under different schema/query versions; "
-            "refresh it with research-transaction-merchants.py --refresh and "
+            "refresh it with python -m scripts.research_transaction_merchants --refresh and "
             "review the new hash (V57)"
         )
     return packet

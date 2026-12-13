@@ -1,7 +1,6 @@
 """Offline tests for statement-level manual e-transfer categorization."""
 
 import contextlib
-import importlib.util
 import io
 import json
 import tempfile
@@ -11,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from db.parents_finance import ParentsFinanceDB
+from scripts import categorize_etransfers as cli
 from services.manual_etransfers import needs_manual_context, statement_transfers
 from services.transaction_categorization import (
     Resolution,
@@ -18,13 +18,6 @@ from services.transaction_categorization import (
     TransactionStatus,
     normalize_context_text,
 )
-
-ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location(
-    "manual_transfer_cli", ROOT / "categorize-etransfers.py"
-)
-cli = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(cli)
 
 CHOICES = [
     {

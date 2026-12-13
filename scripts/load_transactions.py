@@ -5,17 +5,17 @@ This script loads credit card transaction data from various sources
 into a PostgreSQL database with automatic categorization.
 
 Usage:
-    python load-transactions.py --type <card_type> [--filepath <file> | --folder <dir>] [--database <db>]
+    python -m scripts.load_transactions --type <card_type> [--filepath <file> | --folder <dir>] [--database <db>]
 
 Examples:
     # Single file
-    python load-transactions.py --type cibc_mc --filepath statement.csv
+    python -m scripts.load_transactions --type cibc_mc --filepath statement.csv
 
     # Multiple files
-    python load-transactions.py --type cibc_mc --folder statements/
+    python -m scripts.load_transactions --type cibc_mc --folder statements/
 
     # Wealthsimple activity downloaded by scripts/download_wealthsimple_transactions.py
-    python load-transactions.py --type ws_debit --filepath ws-debit.csv
+    python -m scripts.load_transactions --type ws_debit --filepath ws-debit.csv
 
 For more information, run with --help
 """
