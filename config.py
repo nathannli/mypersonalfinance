@@ -2,6 +2,24 @@ import os
 
 from dotenv import load_dotenv
 
+from secrets_bao import load_bao_secrets
+
+# The names Config reads that Bao can supply. TRANSACTION_LLM_MODE is policy,
+# not a secret, so it stays in .env or the shell.
+CONFIG_SECRET_NAMES = (
+    "POSTGRES_CONNECTION_STRING",
+    "WS_DEBT_LINK",
+    "WS_CREDIT_LINK",
+    "LLM_BASE_URL",
+    "LLM_API_KEY",
+    "TRANSACTION_LLM_MODEL",
+    "ENRICHED_TRANSACTION_LLM_MODEL",
+    "ENRICHED_TRANSACTION_LLM_BACKUP_MODEL",
+    "ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL",
+    "ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY",
+    "TRANSACTION_LLM_TIMEOUT_SECONDS",
+)
+
 
 class Config:
     postgres_connection_string: str | None
@@ -23,6 +41,7 @@ class Config:
         project_root = os.path.dirname(os.path.abspath(__file__))
         dotenv_path = os.path.join(project_root, ".env")
         load_dotenv(dotenv_path=dotenv_path)
+        load_bao_secrets(CONFIG_SECRET_NAMES)
         self.postgres_connection_string = os.getenv("POSTGRES_CONNECTION_STRING")
         self.ws_debt_link = os.getenv("WS_DEBIT_LINK")
         self.ws_credit_link = os.getenv("WS_CREDIT_LINK")

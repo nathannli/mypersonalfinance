@@ -43,6 +43,7 @@ from services.research_runner import (
     split_targets,
     summarize,
 )
+from secrets_bao import load_bao_secrets
 from services.tinyfish_research import (
     DEFAULT_RESEARCH_LANGUAGE,
     DEFAULT_RESEARCH_LOCATION,
@@ -92,7 +93,7 @@ Usage Examples:
 
 
 def resolve_api_key() -> str:
-    """Read the TinyFish key from the repository .env, lazily (V39, V48).
+    """Read the TinyFish key from .env or Bao, lazily (V39, V48).
 
     Only this entry point reads or validates this key. It is deliberately never
     resolved during Config construction, so the load, cron, and gold-validation
@@ -101,6 +102,7 @@ def resolve_api_key() -> str:
 
     root = repo_root()
     load_dotenv(root / ".env")
+    load_bao_secrets((TINYFISH_API_KEY_ENV,))
     key = os.environ.get(TINYFISH_API_KEY_ENV, "")
     if not key.strip():
         raise ValueError(

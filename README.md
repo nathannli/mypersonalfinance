@@ -17,12 +17,19 @@ rules and a few database-specific policies. See
 ```sh
 uv sync --frozen --group dev
 uv run pre-commit install
-cp env-sample .env    # then fill it in
 ```
 
 `--frozen` installs exactly what `uv.lock` pins without re-resolving. CI runs
 `uv sync --locked` and `uv run --locked`, which additionally fail if `uv.lock`
 has drifted from `pyproject.toml` instead of re-resolving it.
+
+Secrets come from OpenBao on rpi4. `python -m scripts.bao_secret_status` lists
+which names OpenBao holds and never prints a value. The OpenBao token stays on
+rpi4. A value already exported in the shell wins, so a one-off override still
+works.
+
+`env-sample` lists the optional non-secret settings. Copy it to `.env` only if
+you need to change one of them. Do not put a secret in `.env`.
 
 ## categorizing e-transfers
 
@@ -137,7 +144,7 @@ The unattended Amex workflow requires macOS and Python 3.12+. The default
 Browserbase route requires Browse CLI and `BROWSERBASE_API_KEY`. The BrowserOS
 route starts BrowserOS neo when needed, then connects to `BROWSEROS_MCP_URL`
 (default `http://127.0.0.1:9010/mcp`). Both routes read `AMEX_USER` and
-`AMEX_PASSWORD` from the repository `.env`; grant Full Disk Access to the
+`AMEX_PASSWORD` from OpenBao; grant Full Disk Access to the
 terminal app so `macos-messages` can read the incoming Amex SMS code.
 
 ```sh
@@ -154,7 +161,7 @@ supports an account with exactly one Amex card. `--months` accepts specific
 months as well as `latest`.
 
 To use BrowserOS neo instead of Browserbase, set `AMEX_BROWSER_BACKEND=browseros`
-in `.env`. That route opens a task-owned tab, reuses its authenticated profile
+in the shell or `.env`. That route opens a task-owned tab, reuses its authenticated profile
 when available, and otherwise fills `AMEX_USER`/`AMEX_PASSWORD`, selects SMS
 delivery, reads a recent Amex code through `macos-messages`, and submits it.
 
@@ -167,7 +174,7 @@ separately when ready to load.
 
 Security boundaries:
 
-- Amex credentials are read from existing `.env` values and entered only into
+- Amex credentials are read from OpenBao and entered only into
   the live Amex login form. Recent MFA codes are used only in memory for the
   form; credentials and codes are never printed or passed as CLI arguments.
   `BROWSERBASE_API_KEY` is required only to start the remote session.
@@ -215,7 +222,7 @@ Manual authenticated acceptance test:
 The Wealthsimple downloader logs in through BrowserOS neo, the same local
 browser the Amex BrowserOS route uses, and scrapes the account's activity page.
 It reads `WS_EMAIL`, `WS_PASSWORD`, `WS_TOTP_SECRET`, `WS_DEBIT_LINK` and
-`WS_CREDIT_LINK` from the repository `.env`. `WS_TOTP_SECRET` is the setup key
+`WS_CREDIT_LINK` from OpenBao. `WS_TOTP_SECRET` is the setup key
 shown when an authenticator app is added to the Wealthsimple account.
 
 ```sh
@@ -285,7 +292,7 @@ statement data.
 The Simplii downloader signs in to Simplii online banking through BrowserOS neo,
 the same local browser the Amex BrowserOS route uses, and exports account activity
 from the bank's *Download Transactions* page. It reads `SIMPLII_USER` (the card
-number) and `SIMPLII_PASSWORD` from the repository `.env`, plus an optional
+number) and `SIMPLII_PASSWORD` from OpenBao, plus an optional
 `SIMPLII_ACCOUNT` (the wanted account's last four digits) when several accounts of
 that type match. A new BrowserOS tab starts signed out even when another tab is
 already signed in, so every run signs in.
@@ -315,7 +322,7 @@ refuses to overwrite an existing file.
 
 Security boundaries:
 
-- Credentials come from `.env` only, are never printed or passed as CLI arguments,
+- Credentials come from OpenBao only, are never printed or passed as CLI arguments,
   and are filled only after the page origin is confirmed to be a `simplii.com`
   host.
 - A CAPTCHA or any other screen the bridge cannot complete unattended ends the run
@@ -359,9 +366,10 @@ Manual authenticated acceptance test:
 
 The TD downloader signs in to TD EasyWeb through BrowserOS neo and exports the
 joint chequing account or the Cash Back Visa as CSV. It reads `TD_USER` (the
-username or access card number) and `TD_PASSWORD` from the repository `.env`.
+username or access card number) and `TD_PASSWORD` from OpenBao.
 When TD asks for two-step verification, the run has the code texted to the number
-ending in `TD_VERIFICATION_PHONE_SUFFIX` (its last four digits, in `.env`) and reads
+ending in `TD_VERIFICATION_PHONE_SUFFIX` (its last four digits, a non-secret
+setting) and reads
 it from this machine's Messages (the terminal needs Full Disk Access). Any other verification screen is left to a person: the run prints one
 notice, posts the same text to the Discord alert bot when `DISCORD_ALERT_URL` is
 set, and then waits up to five minutes for the signed-in page.
@@ -396,7 +404,7 @@ deletes that folder after merging. Output checks are the shared ones in
 
 Security boundaries:
 
-- Credentials come from `.env` only, are never printed or passed as CLI arguments,
+- Credentials come from OpenBao only, are never printed or passed as CLI arguments,
   and are filled only after the page origin is confirmed to be a `td.com` host.
 - A CAPTCHA ends the run with an actionable error; nothing is bypassed or retried
   in a loop.
@@ -435,9 +443,10 @@ Manual authenticated acceptance test:
 
 The Rogers downloader signs in to Rogers Bank self-serve through BrowserOS neo
 and exports the Rogers Red World Elite Mastercard activity as CSV. It reads
-`ROGERS_USER` and `ROGERS_PASSWORD` from the repository `.env`. Rogers' identity
+`ROGERS_USER` and `ROGERS_PASSWORD` from OpenBao. Rogers' identity
 verification offers several delivery options; the run selects the one ending in
-`ROGERS_VERIFICATION_PHONE_SUFFIX` (the phone's last four digits, in `.env`) and
+`ROGERS_VERIFICATION_PHONE_SUFFIX` (the phone's last four digits, a non-secret
+setting) and
 reads the texted code from this machine's Messages app
 (`wait_for_sms_code` in `scripts/browser_common.py`), so no one has to relay the
 code. The code is never printed or logged.
@@ -468,7 +477,7 @@ deletes that folder after merging. Output checks are the shared ones in
 
 Security boundaries:
 
-- Credentials and the verification code come from `.env` and Messages only, are
+- Credentials and the verification code come from OpenBao and Messages only, are
   never printed or passed as CLI arguments, and are filled only after the page
   origin is confirmed to be a `rogersbank.com` host.
 - A CAPTCHA ends the run with an actionable error; nothing is bypassed or retried
@@ -494,8 +503,8 @@ Troubleshooting:
 
 ## CIBC Mastercard transaction download
 
-Configure `CIBC_USER` (card number), `CIBC_PASSWORD`, and `BROWSEROS_MCP_URL`
-locally in `.env`. Keep BrowserOS neo running. `BROWSEROS_DOWNLOAD_DIR` must
+Secrets are in OpenBao. `BROWSEROS_MCP_URL` is optional; set it in the shell or
+`.env`. Keep BrowserOS neo running. `BROWSEROS_DOWNLOAD_DIR` must
 match its download directory. Run from an interactive terminal, or from an
 agent as described in [Code prompts in agent runs](#code-prompts-in-agent-runs):
 
@@ -601,22 +610,22 @@ matched transaction makes no provider request.
 
 ### Environment
 
+Non-secret settings:
+
 ```sh
 LLM_BASE_URL=https://api.singularityapi.dev/v1
-LLM_API_KEY=${SINGULARITY_API_KEY}
 TRANSACTION_LLM_MODEL=gpt-6-luna
 ENRICHED_TRANSACTION_LLM_MODEL=gpt-6-luna
 ENRICHED_TRANSACTION_LLM_BACKUP_MODEL=glm-5.3-flash
 ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL=https://api.cheaperinference.com/v1
-ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY=${CHEAPER_INFERENCE_API_KEY}
 TRANSACTION_LLM_TIMEOUT_SECONDS=120
 TRANSACTION_LLM_MODE=shadow
 ```
 
 Two providers are called directly; no local proxy is involved. `LLM_BASE_URL`
 and `LLM_API_KEY` serve the primary model. `LLM_API_KEY` holds the value of
-`SINGULARITY_API_KEY`. Keep the real key in `.env` only, never in a tracked
-file.
+`SINGULARITY_API_KEY`. Both API keys come from OpenBao. Never put a key in a
+tracked file.
 
 The backup model may sit on a second provider. Point it at its own endpoint with
 `ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL` and
@@ -685,7 +694,7 @@ packet reaches the load path only after a human approves its exact hash.
 ### TinyFish research limits and privacy
 
 `scripts.research_transaction_merchants` is the only entry point that reads
-`TINYFISH_API_KEY`; it loads the repository `.env` at startup. Transaction load,
+`TINYFISH_API_KEY`; it loads that key from OpenBao at startup. Transaction load,
 Excel load, cron, and gold validation never read that key and make zero TinyFish
 requests, so they run unchanged without it.
 

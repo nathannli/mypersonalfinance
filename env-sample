@@ -1,46 +1,24 @@
-# rename this file to .env
-POSTGRES_CONNECTION_STRING=postgresql://username:password@host_name_or_ip:postgres_port_number
-WS_DEBIT_LINK=https://my.wealthsimple.com/copy-this-part-into-here
-WS_CREDIT_LINK=https://my.wealthsimple.com/copy-this-part-into-here
-WS_EMAIL=your_wealthsimple_email
-WS_PASSWORD=your_wealthsimple_password
-WS_TOTP_SECRET=your_wealthsimple_authenticator_setup_key
+# Optional non-secret settings.
+#
+# Secrets come from OpenBao on rpi4. They are not listed here and never belong
+# in this file. Check the store with:
+#   python -m scripts.bao_secret_status
+#
+# Copy this file to .env only if you need to change one of the settings below.
+
 AMEX_BROWSER_BACKEND=browseros
 BROWSEROS_MCP_URL=http://127.0.0.1:9010/mcp
-AMEX_USER=your_amex_user_id
-AMEX_PASSWORD=your_amex_password
-SIMPLII_USER=your_simplii_card_number
-SIMPLII_PASSWORD=your_simplii_password
-# Optional: last four digits of the Simplii account to download, needed only
-# when several accounts of the requested type match.
-SIMPLII_ACCOUNT=
 # BrowserOS writes the Simplii and TD exports under the bank's fixed name inside
 # the browser's own download directory, so point this at that directory.
 BROWSEROS_DOWNLOAD_DIR=~/Downloads
-TD_USER=your_td_username_or_access_card_number
-TD_PASSWORD=your_td_password
-# Last four digits of the phone TD texts the verification code to.
-TD_VERIFICATION_PHONE_SUFFIX=0000
-ROGERS_USER=your_rogers_bank_username
-ROGERS_PASSWORD=your_rogers_bank_password
-# Last four digits of the phone Rogers texts the verification code to.
-ROGERS_VERIFICATION_PHONE_SUFFIX=0000
-CIBC_USER=your_cibc_card_number
-CIBC_PASSWORD=your_cibc_password
-TRIANGLE_USER=your_triangle_username
-TRIANGLE_PASSWORD=your_triangle_password
-# Optional: Discord alert bot endpoint. The TD downloader posts here to tell you
-# to approve the sign-in push in the TD app.
-DISCORD_ALERT_URL=http://host_name_or_ip:port/alert
-# LLM categorization. The primary provider serves the enriched and legacy
-# model. The backup model may sit on a second provider; leave its endpoint and
-# key blank to keep the primary provider.
-LLM_BASE_URL=https://api.example.com/v1
-LLM_API_KEY=your_primary_llm_api_key
+# Optional: last four digits of the Simplii account to download, needed only
+# when several accounts of the requested type match.
+SIMPLII_ACCOUNT=
+# LLM categorization. Model names and the backup endpoint are settings, not
+# secrets. The API keys come from OpenBao.
 TRANSACTION_LLM_MODEL=gpt-6-luna
 ENRICHED_TRANSACTION_LLM_MODEL=gpt-6-luna
 ENRICHED_TRANSACTION_LLM_BACKUP_MODEL=
 ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL=
-ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY=
 TRANSACTION_LLM_TIMEOUT_SECONDS=120
 TRANSACTION_LLM_MODE=shadow

@@ -25,9 +25,9 @@ import sys
 import time
 
 import psycopg
-from dotenv import dotenv_values
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from secrets_bao import fetch_bao_secrets
 from utils.repo_paths import repo_root
 
 CONTAINER = "mpf-test-pg"
@@ -50,10 +50,9 @@ def require_remote_source(uri: str | None) -> str:
 
 
 def prod_uri() -> str:
-    # Read .env directly, not Config(): an exported local override would win there.
-    return require_remote_source(
-        dotenv_values(repo_root() / ".env").get("POSTGRES_CONNECTION_STRING")
-    )
+    # Read the real prod URI from Bao, not an exported local override.
+    stored = fetch_bao_secrets(("POSTGRES_CONNECTION_STRING",))
+    return require_remote_source(stored.get("POSTGRES_CONNECTION_STRING"))
 
 
 def split_password(uri: str, database: str) -> tuple[str, str | None]:

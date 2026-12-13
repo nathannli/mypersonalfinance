@@ -208,6 +208,7 @@ class TestApiKeyResolution(CliTestCase):
 
     def test_a_missing_key_names_the_env_path(self):
         self.patch(research_cli, "repo_root", lambda: self.root)
+        self.patch(research_cli, "load_bao_secrets", lambda names, **kwargs: {})
 
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(ValueError) as raised:
@@ -215,6 +216,23 @@ class TestApiKeyResolution(CliTestCase):
 
         self.assertIn("TINYFISH_API_KEY", str(raised.exception))
         self.assertIn(".env", str(raised.exception))
+
+    def test_the_key_can_come_from_bao(self):
+        self.patch(research_cli, "repo_root", lambda: self.root)
+        calls = []
+
+        def from_bao(names, **kwargs):
+            calls.append(tuple(names))
+            os.environ["TINYFISH_API_KEY"] = "from-bao"
+            return {"TINYFISH_API_KEY": "from-bao"}
+
+        self.patch(research_cli, "load_bao_secrets", from_bao)
+
+        with patch.dict(os.environ, {}, clear=True):
+            key = research_cli.resolve_api_key()
+
+        self.assertEqual(key, "from-bao")
+        self.assertEqual(calls, [("TINYFISH_API_KEY",)])
 
 
 class TestResearchCliGuardRails(ResearchCliTestCase):

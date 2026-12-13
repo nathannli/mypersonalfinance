@@ -25,6 +25,7 @@ from scripts.browser_common import (
     validate_download,
     wait_for_sms_code,
 )
+from secrets_bao import load_bao_secrets
 
 load_dotenv()
 
@@ -220,6 +221,7 @@ def browse_fill(selector: str, value: str, field_name: str) -> None:
 
 
 def fill_browserbase_credentials() -> None:
+    load_bao_secrets(("AMEX_USER", "AMEX_PASSWORD"))
     browse_fill(
         "#eliloUserID",
         os.environ.get("AMEX_USER", ""),
