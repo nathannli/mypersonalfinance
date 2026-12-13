@@ -112,6 +112,17 @@ class TestModelSeam(unittest.TestCase):
 
         self.assertEqual(categorizer.config.model, ENRICHED_MODEL)
 
+    def test_an_explicit_endpoint_wins(self):
+        categorizer = build_categorizer(
+            fake_config(),
+            model=ENRICHED_MODEL,
+            base_url="https://backup.example/v1",
+            api_key="backup-secret",
+        )
+
+        self.assertEqual(categorizer.config.base_url, "https://backup.example/v1")
+        self.assertEqual(categorizer.config.api_key, "backup-secret")
+
 
 class TestAuthorizerModelBinding(unittest.TestCase):
     """Approval fingerprints must bind the exact model the path calls (V51)."""
@@ -197,6 +208,46 @@ class TestBackupEndpoint(unittest.TestCase):
 
         self.assertEqual(base_url, "http://localhost:10100")
         self.assertEqual(api_key, "x")
+
+    def test_a_backup_url_requires_the_backup_key(self):
+        config = fake_config()
+        config.enriched_transaction_llm_backup_base_url = "https://backup.example/v1"
+
+        with self.assertRaisesRegex(
+            ValueError, "ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY"
+        ):
+            factory_module.backup_provider_endpoint(config)
+
+    def test_a_same_model_second_url_is_distinct(self):
+        config = self.config_with_backup_endpoint()
+        config.enriched_transaction_llm_backup_model = ENRICHED_MODEL
+
+        self.assertTrue(factory_module.backup_endpoint_is_distinct(config))
+
+    def test_the_primary_endpoint_is_not_a_distinct_backup(self):
+        config = self.config_with_backup_endpoint()
+        config.enriched_transaction_llm_backup_model = ENRICHED_MODEL
+        config.enriched_transaction_llm_backup_base_url = ""
+        config.enriched_transaction_llm_backup_api_key = ""
+
+        self.assertFalse(factory_module.backup_endpoint_is_distinct(config))
+
+    def test_a_same_model_second_url_binds_its_own_approval(self):
+        config = self.config_with_backup_endpoint()
+        config.enriched_transaction_llm_backup_model = ENRICHED_MODEL
+
+        with patch.object(factory_module, "authorize_enriched_write_mode") as authorize:
+            authorize.return_value = lambda *args: True
+
+            factory_module.write_authorizers_for(
+                config,
+                "finance",
+                lambda: [],
+                packet_resolver=lambda merchant: None,
+            )
+
+        urls = {call.kwargs["base_url"] for call in authorize.call_args_list}
+        self.assertEqual(urls, {"http://localhost:10100", "https://backup.example/v1"})
 
     def test_backup_categorizer_uses_the_backup_endpoint(self):
         base_url, api_key = factory_module.backup_provider_endpoint(

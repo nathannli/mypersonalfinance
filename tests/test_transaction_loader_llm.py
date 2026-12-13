@@ -189,6 +189,41 @@ class TestTransactionLoaderCliLlm(unittest.TestCase):
         )
         self.assertEqual(categorizer.enriched_backup.config.api_key, "backup-secret")
 
+    def test_a_same_model_second_url_attaches_the_backup(self):
+        args = argparse.Namespace(
+            type="amex",
+            filepath="statement.csv",
+            folder=None,
+            database="finance",
+        )
+        config = self.config()
+        config.enriched_transaction_llm_backup_model = "enriched-model"
+        config.enriched_transaction_llm_backup_base_url = "https://backup.example/v1"
+        config.enriched_transaction_llm_backup_api_key = "backup-secret"
+        self.cli._validate_arguments = Mock()
+        self.cli._build_file_list = Mock(return_value=["statement.csv"])
+        self.cli._get_database_instance = Mock(return_value=Mock())
+
+        with (
+            patch("cli.transaction_loader_cli.Config", return_value=config),
+            patch(
+                "cli.transaction_loader_cli.write_authorizers_for",
+                return_value=WriteAuthorizers(),
+            ),
+            patch("cli.transaction_loader_cli.TransactionLoader"),
+            patch("cli.transaction_loader_cli.TransactionProcessor") as processor_type,
+        ):
+            processor_type.return_value.process_files.return_value.get_exit_code.return_value = 0
+            self.cli.run(args)
+
+        categorizer = processor_type.call_args.args[2]
+        self.assertEqual(categorizer.config.model, "enriched-model")
+        self.assertEqual(categorizer.enriched_backup.config.model, "enriched-model")
+        self.assertEqual(
+            categorizer.enriched_backup.config.base_url, "https://backup.example/v1"
+        )
+        self.assertEqual(categorizer.enriched_backup.config.api_key, "backup-secret")
+
     def test_unapproved_write_mode_aborts_before_any_mutation(self):
         args = argparse.Namespace(
             type="amex",

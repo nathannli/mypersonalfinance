@@ -32,3 +32,15 @@ TRIANGLE_PASSWORD=your_triangle_password
 # Optional: Discord alert bot endpoint. The TD downloader posts here to tell you
 # to approve the sign-in push in the TD app.
 DISCORD_ALERT_URL=http://host_name_or_ip:port/alert
+# LLM categorization. The primary provider serves the enriched and legacy
+# model. The backup model may sit on a second provider; leave its endpoint and
+# key blank to keep the primary provider.
+LLM_BASE_URL=https://api.example.com/v1
+LLM_API_KEY=your_primary_llm_api_key
+TRANSACTION_LLM_MODEL=gpt-6-luna
+ENRICHED_TRANSACTION_LLM_MODEL=gpt-6-luna
+ENRICHED_TRANSACTION_LLM_BACKUP_MODEL=
+ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL=
+ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY=
+TRANSACTION_LLM_TIMEOUT_SECONDS=120
+TRANSACTION_LLM_MODE=shadow

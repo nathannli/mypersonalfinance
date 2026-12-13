@@ -33,6 +33,7 @@ from services.transaction_categorization import (
     CategorizationResult,
     ProviderAction,
     UnresolvedReason,
+    normalize_context_text,
 )
 from services.transaction_llm_approval import (
     REQUIRED_PASSES,
@@ -398,12 +399,14 @@ class TestFinanceEnrichedApprovalIsPinned(unittest.TestCase):
 
     def setUp(self):
         packet = make_packet()
+        self.packet = packet
         context = replace(
             make_context(),
             research_packet_sha256=packet.packet_sha256,
             research_packet_schema_version=packet.schema_version,
             research_packet_query_version=packet.query_version,
         )
+        self.context = context
         self.case = EnrichedGoldCase(
             database="finance",
             fingerprint=context.fingerprint,
@@ -436,18 +439,18 @@ class TestFinanceEnrichedApprovalIsPinned(unittest.TestCase):
             },
         )
         self.assertEqual(
-            enriched_approval_key(BASE_URL, MODEL),
+            enriched_approval_key(BASE_URL, MODEL, "finance"),
             "finance:enriched:d8f2ce312974b1923db5d7928a827ce1d4158152d79936d6b09cf0c68761b7f4",
         )
 
-    def test_writer_keeps_bare_key_and_migrates_the_previous_record(self):
+    def test_writer_writes_only_the_endpoint_key_and_keeps_other_keys(self):
         passed = EnrichedPassResult(
             results=[EnrichedCaseResult(self.case.fingerprint, True, "select:11")]
         )
-        previous = {"base_url": BASE_URL, "model": "older-model"}
+        other = {"score": 1}
         with tempfile.TemporaryDirectory() as directory:
             path = write_json(
-                Path(directory), "approval.json", {"finance:enriched": previous}
+                Path(directory), "approval.json", {"finance:enriched": other}
             )
             write_enriched_approval_record(
                 "finance",
@@ -460,12 +463,52 @@ class TestFinanceEnrichedApprovalIsPinned(unittest.TestCase):
             )
             document = json.loads(path.read_text(encoding="utf-8"))
 
-        current = enriched_approval_key(BASE_URL, MODEL)
-        migrated = enriched_approval_key(BASE_URL, "older-model")
-        self.assertEqual(set(document), {"finance:enriched", current, migrated})
-        self.assertEqual(document[migrated], previous)
-        self.assertEqual(document["finance:enriched"], document[current])
+        current = enriched_approval_key(BASE_URL, MODEL, "finance")
+        self.assertEqual(set(document), {"finance:enriched", current})
+        self.assertEqual(document["finance:enriched"], other)
         self.assertEqual(document[current]["model"], MODEL)
+
+    def test_a_record_without_model_case_fingerprints_is_rejected(self):
+        context = replace(
+            self.context, merchant=normalize_context_text(self.case.merchant)
+        )
+        case = replace(
+            self.case, merchant=context.merchant, fingerprint=context.fingerprint
+        )
+        passed = EnrichedPassResult(
+            results=[EnrichedCaseResult(case.fingerprint, True, "select:11")]
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gold_path = write_json(root, "gold.json", {"cases": [case.as_payload()]})
+            approval_path = root / "approval.json"
+            write_enriched_approval_record(
+                "finance",
+                BASE_URL,
+                MODEL,
+                LIVE_CHOICES,
+                [case],
+                EnrichedValidationResult([passed] * REQUIRED_PASSES),
+                approval_path=approval_path,
+            )
+            document = json.loads(approval_path.read_text(encoding="utf-8"))
+            del document[enriched_approval_key(BASE_URL, MODEL, "finance")][
+                "model_case_fingerprints"
+            ]
+            approval_path.write_text(json.dumps(document), encoding="utf-8")
+
+            with self.assertRaisesRegex(ApprovalError, "fingerprints"):
+                authorize_enriched_write_mode(
+                    "finance",
+                    BASE_URL,
+                    MODEL,
+                    lambda: LIVE_CHOICES,
+                    packet_resolver=lambda merchant: SimpleNamespace(
+                        packet=self.packet
+                    ),
+                    gold_path=gold_path,
+                    approval_path=approval_path,
+                )
 
 
 class TestParentsEnrichedApproval(unittest.TestCase):
@@ -530,7 +573,7 @@ class TestParentsEnrichedApproval(unittest.TestCase):
         )
 
     def test_key_differs_only_by_the_database_prefix(self):
-        finance = enriched_approval_key(BASE_URL, MODEL)
+        finance = enriched_approval_key(BASE_URL, MODEL, "finance")
 
         self.assertEqual(self.key, f"parents_finance:{finance.split(':', 1)[1]}")
 
@@ -548,7 +591,7 @@ class TestParentsEnrichedApproval(unittest.TestCase):
     def test_writing_adds_one_key_and_leaves_finance_records_alone(self):
         finance = {
             "finance:enriched": {"base_url": BASE_URL, "model": "older-model"},
-            enriched_approval_key(BASE_URL, MODEL): {"model": MODEL},
+            enriched_approval_key(BASE_URL, MODEL, "finance"): {"model": MODEL},
         }
         path = write_json(self.directory, "approval.json", finance)
 
@@ -575,7 +618,7 @@ class TestParentsEnrichedApproval(unittest.TestCase):
         for key in (
             "finance:enriched",
             "parents_finance:enriched",
-            enriched_approval_key(BASE_URL, MODEL),
+            enriched_approval_key(BASE_URL, MODEL, "finance"),
         ):
             with self.subTest(key=key):
                 path = write_json(self.directory, "approval.json", {key: record})
@@ -588,7 +631,7 @@ class TestParentsEnrichedApproval(unittest.TestCase):
 
         with self.assertRaisesRegex(ApprovalError, "no entry"):
             load_enriched_approval_record(
-                path, key=enriched_approval_key(BASE_URL, MODEL)
+                path, key=enriched_approval_key(BASE_URL, MODEL, "finance")
             )
 
     def test_model_case_fingerprints_are_mandatory(self):

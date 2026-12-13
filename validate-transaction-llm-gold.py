@@ -8,7 +8,9 @@ With ``--enriched`` it validates the selected database's packet-bound enriched
 gold subset instead: each case must still resolve an approved research packet
 with its exact bound hash and schema/query versions, the request goes through
 the exact production enriched path, and approval is written only under the
-enriched key so the unenriched records are left untouched.
+enriched key so the unenriched records are left untouched. Add ``--backup``
+to validate the backup model on its own endpoint and write that endpoint's
+approval.
 
 Never prints gold content: merchants, amounts, and expected choices stay
 off the console; per-case output uses the fingerprint prefix and the
@@ -26,6 +28,10 @@ from db.parents_finance import ParentsFinanceDB
 from services.deterministic_categorization import (
     DeterministicOutcome,
     DeterministicResolution,
+)
+from services.categorizer_factory import (
+    backup_endpoint_is_distinct,
+    backup_provider_endpoint,
 )
 from services.enriched_categorization import resolve_approved_packet
 from services.gold_validator import (
@@ -72,6 +78,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--backup",
+        action="store_true",
+        help=(
+            "Validate the backup model on its own endpoint instead of the "
+            "primary; requires --enriched and a distinct backup endpoint"
+        ),
+    )
+    parser.add_argument(
         "--workers",
         type=int,
         choices=(1, 2, 3),
@@ -99,8 +113,14 @@ def _run_enriched(
     choices: list[dict[str, object]],
     database: MyFinanceDB,
     workers: int = 1,
+    backup: bool = False,
 ) -> int:
-    model = config.enriched_transaction_llm_model
+    if backup:
+        model = config.enriched_transaction_llm_backup_model
+        base_url, api_key = backup_provider_endpoint(config)
+    else:
+        model = config.enriched_transaction_llm_model
+        base_url, api_key = config.llm_base_url, config.llm_api_key
     parents = database_name == "parents_finance"
     packet_resolver = (
         partial(resolve_approved_packet, database=database_name)
@@ -179,7 +199,9 @@ def _run_enriched(
         validation = run_enriched_validation(
             cases,
             choices,
-            production_categorizer_factory(config, model=model),
+            production_categorizer_factory(
+                config, model=model, base_url=base_url, api_key=api_key
+            ),
             packet_resolver=packet_resolver,
             workers=workers,
             on_case=report,
@@ -198,15 +220,16 @@ def _run_enriched(
 
     record_path = write_enriched_approval_record(
         database=database_name,
-        base_url=config.llm_base_url,
+        base_url=base_url,
         model=model,
         choices=choices,
         cases=cases,
         validation=validation,
     )
+    endpoint = "backup endpoint" if backup else "primary endpoint"
     print(
-        f"Approved: enriched write mode for '{database_name}' recorded in "
-        f"{record_path.name}"
+        f"Approved: enriched write mode for '{database_name}' on the {endpoint} "
+        f"with model {model}, recorded in {record_path.name}"
     )
     return 0
 
@@ -251,9 +274,35 @@ def main(argv: list[str] | None = None) -> int:
     if args.workers is not None and not args.enriched:
         print("Validation failed: --workers requires --enriched")
         return 1
+    if args.backup and not args.enriched:
+        print("Validation failed: --backup requires --enriched")
+        return 1
 
     try:
         config = Config()
+    except Exception as e:
+        print(f"Validation failed: {e}")
+        return 1
+    if args.enriched and args.backup:
+        if not config.enriched_transaction_llm_backup_model:
+            print(
+                "Validation failed: --backup requires "
+                "ENRICHED_TRANSACTION_LLM_BACKUP_MODEL"
+            )
+            return 1
+        try:
+            distinct_backup = backup_endpoint_is_distinct(config)
+        except ValueError as e:
+            print(f"Validation failed: {e}")
+            return 1
+        if not distinct_backup:
+            print(
+                "Validation failed: --backup needs a backup model or base URL "
+                "that differs from the primary"
+            )
+            return 1
+
+    try:
         database = DATABASE_CLASSES[database_name](debug=False)
         choices = database.get_categorization_choices()
     except Exception as e:
@@ -262,7 +311,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.enriched:
         return _run_enriched(
-            database_name, config, choices, database, workers=args.workers or 1
+            database_name,
+            config,
+            choices,
+            database,
+            workers=args.workers or 1,
+            backup=args.backup,
         )
     return _run_legacy(database_name, config, choices)
 

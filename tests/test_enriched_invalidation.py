@@ -44,7 +44,6 @@ from services.research_packets import (
 )
 from services.transaction_categorization import ProviderAction, UnresolvedReason
 from services.transaction_llm_approval import (
-    ENRICHED_APPROVAL_KEY,
     ApprovalError,
     GoldCase,
     build_enriched_fingerprints,
@@ -177,6 +176,9 @@ class EnrichedFixtureCase(unittest.TestCase):
             "finance", taxonomy(), packet_resolver=self.resolver(), path=path
         )
 
+    def endpoint_key(self, base_url: str = BASE_URL, model: str = MODEL) -> str:
+        return enriched_approval_key(base_url, model, "finance")
+
     def passing_validation(self, cases) -> EnrichedValidationResult:
         passes = [
             EnrichedPassResult(
@@ -227,8 +229,9 @@ class TestApprovalNamespaces(EnrichedFixtureCase):
         document = json.loads(self.approval_path.read_text(encoding="utf-8"))
         self.assertEqual(document["finance"], legacy["finance"])
         self.assertEqual(document["parents_finance"], legacy["parents_finance"])
-        self.assertIn(ENRICHED_APPROVAL_KEY, document)
-        self.assertEqual(document[ENRICHED_APPROVAL_KEY]["protocol"], "enriched")
+        self.assertIn(self.endpoint_key(), document)
+        self.assertEqual(document[self.endpoint_key()]["protocol"], "enriched")
+        self.assertNotIn("finance:enriched", document)
 
     def test_a_legacy_record_never_satisfies_the_enriched_gate(self):
         self.approval_path.write_text(
@@ -237,22 +240,37 @@ class TestApprovalNamespaces(EnrichedFixtureCase):
         )
 
         with self.assertRaises(ApprovalError) as raised:
-            load_enriched_approval_record(self.approval_path)
+            load_enriched_approval_record(self.approval_path, key=self.endpoint_key())
 
-        self.assertIn(ENRICHED_APPROVAL_KEY, str(raised.exception))
+        self.assertIn("finance:enriched", str(raised.exception))
 
-    def test_a_corrupt_per_model_record_never_falls_back_to_the_bare_key(self):
+    def test_a_corrupt_record_for_one_endpoint_never_uses_another(self):
         self.store_all()
         self.write_approval(self.load_cases())
+        other = self.endpoint_key("https://backup.example/v1")
         document = json.loads(self.approval_path.read_text(encoding="utf-8"))
-        per_model = enriched_approval_key(BASE_URL, MODEL)
-        document[per_model] = "corrupt"
+        document[other] = {"protocol": "enriched"}
+        document[self.endpoint_key()] = "corrupt"
         self.approval_path.write_text(json.dumps(document), encoding="utf-8")
 
         with self.assertRaises(ApprovalError) as raised:
-            load_enriched_approval_record(self.approval_path, key=per_model)
+            load_enriched_approval_record(self.approval_path, key=self.endpoint_key())
 
-        self.assertIn(ENRICHED_APPROVAL_KEY, str(raised.exception))
+        self.assertIn("no entry", str(raised.exception))
+        self.assertEqual(
+            load_enriched_approval_record(self.approval_path, key=other),
+            {"protocol": "enriched"},
+        )
+
+    def test_a_missing_endpoint_record_never_uses_another_endpoint(self):
+        self.store_all()
+        self.write_approval(self.load_cases())
+        backup = self.endpoint_key("https://backup.example/v1")
+
+        with self.assertRaises(ApprovalError) as raised:
+            load_enriched_approval_record(self.approval_path, key=backup)
+
+        self.assertIn("no entry", str(raised.exception))
 
     def test_an_enriched_record_never_satisfies_the_legacy_gate(self):
         self.store_all()
@@ -280,7 +298,9 @@ class TestApprovalNamespaces(EnrichedFixtureCase):
 
         self.write_approval(cases)
 
-        record = load_enriched_approval_record(self.approval_path)
+        record = load_enriched_approval_record(
+            self.approval_path, key=self.endpoint_key()
+        )
         self.assertEqual(record["protocol"], "enriched")
         self.assertEqual(record["mode"], "write")
         self.assertGreaterEqual(record["passes"], 3)
@@ -292,7 +312,9 @@ class TestApprovalInvalidation(EnrichedFixtureCase):
         self.store_all()
         self.cases = self.load_cases()
         self.write_approval(self.cases)
-        self.record = load_enriched_approval_record(self.approval_path)
+        self.record = load_enriched_approval_record(
+            self.approval_path, key=self.endpoint_key()
+        )
 
     def assert_stale(self, **overrides) -> None:
         expected = self.expected_fingerprints(self.cases, **overrides)
