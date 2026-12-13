@@ -35,8 +35,6 @@ from services.llm_categorizer import (
 from services.manual_etransfers import needs_manual_context
 from services.transaction_categorization import ProviderAction, UnresolvedReason
 from services.transaction_llm_approval import (
-    ENRICHED_APPROVAL_KEY,
-    ENRICHED_GOLD_DATABASE,
     REQUIRED_PASSES,
     ApprovalError,
     EnrichedGoldCase,
@@ -217,17 +215,25 @@ def run_validation(
 
 
 def production_categorizer_factory(
-    config: Config, *, model: str | None = None
+    config: Config,
+    *,
+    model: str | None = None,
+    base_url: str | None = None,
+    api_key: str | None = None,
 ) -> CategorizerFactory:
     """Build fresh production categorizers, one per validation pass.
 
     ``model`` must be the exact model the validated path actually calls, so an
     enriched validation binds the enriched model and a legacy validation the
-    unenriched one; ``None`` keeps the unenriched default (V51).
+    unenriched one; ``None`` keeps the unenriched default (V51). ``base_url``
+    and ``api_key`` bind the endpoint that serves that model, so a backup gate
+    calls the backup provider's own URL.
     """
 
     def factory() -> OpenCodexCategorizer:
-        return build_categorizer(config, model=model)
+        return build_categorizer(
+            config, model=model, base_url=base_url, api_key=api_key
+        )
 
     return factory
 
@@ -480,8 +486,9 @@ def write_enriched_approval_record(
 ) -> Path:
     """Persist enriched approval after three fresh passing runs (V33).
 
-    Writes only this database's enriched keys: every other entry in the same
-    document is preserved exactly. ``finance`` also keeps its bare key.
+    Writes only this endpoint's key: database, normalized URL and model. Every
+    other entry in the same document is preserved exactly, so the primary and
+    the backup endpoints keep separate approvals.
     """
     path, document = _approval_document(validation, approval_path)
 
@@ -497,16 +504,6 @@ def write_enriched_approval_record(
     record["model_case_fingerprints"] = sorted(model_cases)
     record["passes"] = len(validation.passes)
     record["approved_at"] = datetime.now(UTC).isoformat()
-    if database == ENRICHED_GOLD_DATABASE:
-        previous = document.get(ENRICHED_APPROVAL_KEY)
-        if isinstance(previous, Mapping):
-            previous_url = previous.get("base_url")
-            previous_model = previous.get("model")
-            if isinstance(previous_url, str) and isinstance(previous_model, str):
-                document.setdefault(
-                    enriched_approval_key(previous_url, previous_model), previous
-                )
-        document[ENRICHED_APPROVAL_KEY] = record
     document[enriched_approval_key(base_url, model, database)] = record
 
     _atomic_write_text(path, json.dumps(document, indent=2, sort_keys=True) + "\n")

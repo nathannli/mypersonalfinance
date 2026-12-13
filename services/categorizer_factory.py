@@ -8,7 +8,11 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from config import Config
-from services.llm_categorizer import OpenCodexCategorizer, OpenCodexConfig
+from services.llm_categorizer import (
+    OpenCodexCategorizer,
+    OpenCodexConfig,
+    normalize_base_url,
+)
 from services.research_packets import ResearchPacket
 from services.transaction_categorization import CanonicalContext
 from services.transaction_llm_approval import (
@@ -37,13 +41,33 @@ def backup_provider_endpoint(config: Config) -> tuple[str, str]:
 
     The backup model can sit on a different provider, so it may name its own
     endpoint through ``ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL`` and key
-    through ``ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY``. A blank value falls
-    back to the primary provider, so a same-provider backup needs no extra
-    configuration.
+    through ``ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY``. A blank URL and key
+    keep the primary provider, so a same-provider backup needs no extra
+    configuration. A backup URL requires its own key: the primary key is never
+    sent to a second host.
     """
-    base_url = config.enriched_transaction_llm_backup_base_url or config.llm_base_url
-    api_key = config.enriched_transaction_llm_backup_api_key or config.llm_api_key
-    return base_url, api_key
+    backup_base_url = config.enriched_transaction_llm_backup_base_url
+    backup_api_key = config.enriched_transaction_llm_backup_api_key
+    if backup_base_url and not backup_api_key:
+        raise ValueError(
+            "ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL requires "
+            "ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY"
+        )
+    return (
+        backup_base_url or config.llm_base_url,
+        backup_api_key or config.llm_api_key,
+    )
+
+
+def backup_endpoint_is_distinct(config: Config) -> bool:
+    """True when the backup runs on its own model or its own normalized URL."""
+    backup_model = getattr(config, "enriched_transaction_llm_backup_model", "")
+    if not backup_model:
+        return False
+    backup_base_url, _ = backup_provider_endpoint(config)
+    if normalize_base_url(backup_base_url) != normalize_base_url(config.llm_base_url):
+        return True
+    return backup_model != config.enriched_transaction_llm_model
 
 
 def build_categorizer(
@@ -55,7 +79,7 @@ def build_categorizer(
     base_url: str | None = None,
     api_key: str | None = None,
 ) -> OpenCodexCategorizer:
-    """Build a categorizer bound to the configured OpenCodex proxy.
+    """Build a categorizer bound to the configured provider endpoint.
 
     ``model`` selects the exact requested model ID; ``None`` keeps the
     unenriched ``TRANSACTION_LLM_MODEL``. The enriched path passes
@@ -156,8 +180,8 @@ def write_authorizers_for(
     does not govern them and is not required for the run to start (V33).
     """
     if database in SUPPORTED_DATABASES:
-        backup = getattr(config, "enriched_transaction_llm_backup_model", "")
-        if backup and backup != config.enriched_transaction_llm_model:
+        if backup_endpoint_is_distinct(config):
+            backup = config.enriched_transaction_llm_backup_model
             backup_base_url, _ = backup_provider_endpoint(config)
             try:
                 primary = enriched_write_authorizer_for(

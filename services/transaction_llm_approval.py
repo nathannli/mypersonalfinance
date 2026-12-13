@@ -50,10 +50,6 @@ REQUIRED_PASSES = 3
 
 SUPPORTED_DATABASES = ("finance", "parents_finance")
 
-# `finance` is the default enriched database and the only one whose approval
-# also lives under a bare, model-independent key.
-ENRICHED_GOLD_DATABASE = "finance"
-
 # One fixed exact case schema: every enriched case carries every field and the
 # action decides which of them must be null. Unknown or missing fields fail
 # parsing (V49).
@@ -85,10 +81,6 @@ ENRICHED_GOLD_ACTIONS = (
 MIN_GOLD_EVIDENCE_URLS = 1
 MAX_GOLD_EVIDENCE_URLS = 3
 
-# Enriched approval is a separate protocol with a separate identity, so it gets
-# its own record key. The unenriched `finance` entry is never reused or
-# overwritten by the enriched gate, and vice versa (V33).
-ENRICHED_APPROVAL_KEY = f"{ENRICHED_GOLD_DATABASE}:enriched"
 ENRICHED_PROTOCOL = "enriched"
 ENRICHED_AUTHORIZED_MODE = "write"
 
@@ -662,7 +654,6 @@ def _approval_record(
     *,
     path: Path | None,
     missing: str,
-    fallback_key: str | None = None,
 ) -> Mapping[str, Any]:
     """Read one approval record by key from the shared private document."""
     approval_path = path or private_approval_path()
@@ -677,8 +668,6 @@ def _approval_record(
     if not isinstance(document, Mapping):
         raise ApprovalError("approval record must be a JSON object")
     record = document.get(key)
-    if record is None and fallback_key is not None:
-        record = document.get(fallback_key)
     if not isinstance(record, Mapping):
         raise ApprovalError(missing)
     return record
@@ -776,28 +765,26 @@ def build_enriched_fingerprints(
     }
 
 
-def enriched_approval_key(
-    base_url: str, model: str, database: str = ENRICHED_GOLD_DATABASE
-) -> str:
+def enriched_approval_key(base_url: str, model: str, database: str) -> str:
+    """Name one endpoint's record: database, protocol, URL and model."""
     identity = canonical_json_bytes([normalize_base_url(base_url), model])
     return f"{database}:{ENRICHED_PROTOCOL}:{sha256_hex(identity)}"
 
 
 def load_enriched_approval_record(
-    path: Path | None = None, *, key: str = ENRICHED_APPROVAL_KEY
+    path: Path | None = None, *, key: str
 ) -> Mapping[str, Any]:
-    """Load the enriched approval record, never the unenriched one (V33)."""
-    database = key.split(":", 1)[0]
+    """Load one endpoint's enriched approval record, never the unenriched one.
+
+    The key binds the database, the normalized endpoint and the model, so the
+    primary and the backup can never satisfy each other's gate (V33).
+    """
     return _approval_record(
         key,
         path=path,
         missing=(
-            f"approval record has no entry for {database}:{ENRICHED_PROTOCOL}; the "
-            "enriched gate needs its own approval and never reuses the unenriched one"
-        ),
-        # Only finance has records older than the per-model key to fall back to.
-        fallback_key=(
-            ENRICHED_APPROVAL_KEY if database == ENRICHED_GOLD_DATABASE else None
+            f"approval record has no entry for endpoint {key}; the enriched gate "
+            "needs its own approval and never reuses the unenriched one"
         ),
     )
 
@@ -857,18 +844,15 @@ def authorize_enriched_write_mode(
         approval_path, key=enriched_approval_key(base_url, model, database)
     )
     verify_approval_record(record, expected)
-    if database != ENRICHED_GOLD_DATABASE and "model_case_fingerprints" not in record:
-        raise ApprovalError("approval record lacks model case fingerprints")
-    if "model_case_fingerprints" in record:
-        fingerprints = record["model_case_fingerprints"]
-        known = {case.fingerprint for case in cases}
-        if (
-            not isinstance(fingerprints, list)
-            or not fingerprints
-            or any(not isinstance(key, str) or key not in known for key in fingerprints)
-            or len(set(fingerprints)) != len(fingerprints)
-        ):
-            raise ApprovalError("invalid approved model case fingerprints")
-        approved = set(fingerprints)
-        cases = [case for case in cases if case.fingerprint in approved]
+    fingerprints = record.get("model_case_fingerprints")
+    known = {case.fingerprint for case in cases}
+    if (
+        not isinstance(fingerprints, list)
+        or not fingerprints
+        or any(not isinstance(key, str) or key not in known for key in fingerprints)
+        or len(set(fingerprints)) != len(fingerprints)
+    ):
+        raise ApprovalError("approval record lacks valid model case fingerprints")
+    approved = set(fingerprints)
+    cases = [case for case in cases if case.fingerprint in approved]
     return build_enriched_write_authorizer(cases)

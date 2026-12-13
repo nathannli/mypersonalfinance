@@ -267,7 +267,7 @@ class ResponseValidationError(ValueError):
 def normalize_base_url(base_url: str) -> str:
     normalized = base_url.strip().rstrip("/")
     if not normalized.startswith(("http://", "https://")):
-        raise ValueError("OpenCodex base URL must use http or https")
+        raise ValueError("LLM base URL must use http or https")
     return normalized
 
 

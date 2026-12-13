@@ -63,12 +63,29 @@ def load_runner():
 runner = load_runner()
 
 
+def fake_db(taxonomy_rows):
+    class FakeDB:
+        def __init__(self, debug=False):
+            pass
+
+        def get_categorization_choices(self):
+            return taxonomy_rows
+
+        def select(self, query, args):
+            return []
+
+    return FakeDB
+
+
 def fake_config():
     return SimpleNamespace(
         llm_base_url="http://localhost:10100",
         llm_api_key="x",
         transaction_llm_model="exact-model-id",
         enriched_transaction_llm_model="enriched-model-id",
+        enriched_transaction_llm_backup_model="backup-model-id",
+        enriched_transaction_llm_backup_base_url="https://backup.example/v1",
+        enriched_transaction_llm_backup_api_key="backup-secret",
         transaction_llm_timeout_seconds=5.0,
         transaction_llm_mode="shadow",
     )
@@ -131,7 +148,7 @@ class RunnerTestCase(unittest.TestCase):
         factory_calls = []
         factory_models = []
 
-        def factory(config, *, model=None):
+        def factory(config, *, model=None, base_url=None, api_key=None):
             factory_models.append(model)
 
             def build():
@@ -169,8 +186,8 @@ class RunnerTestCase(unittest.TestCase):
             cases=cases,
         )
 
-    def run_main(self, database, wiring):
-        argv = ["--database", database]
+    def run_main(self, database, wiring, flags=()):
+        argv = ["--database", database, *flags]
         with (
             patch.object(runner, "Config", fake_config),
             patch.object(runner, "DATABASE_CLASSES", {database: wiring.fake_db_class}),
@@ -256,9 +273,11 @@ class TestModelSelection(RunnerTestCase):
         cases = [SimpleNamespace(amount_minor_units=900)]
         written = {}
         models = []
+        endpoints = []
 
-        def factory(config, *, model=None):
+        def factory(config, *, model=None, base_url=None, api_key=None):
             models.append(model)
+            endpoints.append((base_url, api_key))
             return lambda: None
 
         def write_enriched(**kwargs):
@@ -269,15 +288,7 @@ class TestModelSelection(RunnerTestCase):
             passes=[EnrichedPassResult(results=[]) for _ in range(3)]
         )
 
-        class FakeDB:
-            def __init__(self, debug=False):
-                pass
-
-            def get_categorization_choices(self):
-                return FIXTURE["taxonomies"]["finance"]
-
-            def select(self, query, args):
-                return []
+        FakeDB = fake_db(FIXTURE["taxonomies"]["finance"])
 
         with (
             patch.object(runner, "Config", fake_config),
@@ -295,6 +306,7 @@ class TestModelSelection(RunnerTestCase):
         # Both the provider factory and the approval record bind the enriched
         # model, never TRANSACTION_LLM_MODEL.
         self.assertEqual(models, ["enriched-model-id"])
+        self.assertEqual(endpoints, [("http://localhost:10100", "x")])
         self.assertEqual(written["model"], "enriched-model-id")
         self.assertEqual(written["database"], "finance")
 
@@ -314,6 +326,122 @@ class TestModelSelection(RunnerTestCase):
         self.assertEqual(code, 1)
         self.assertIn("--enriched", buffer.getvalue())
         self.assertEqual(wiring.factory_calls, [])
+
+    def test_enriched_backup_run_validates_the_backup_endpoint(self):
+        config = fake_config()
+        config.enriched_transaction_llm_backup_model = (
+            config.enriched_transaction_llm_model
+        )
+        cases = [SimpleNamespace(amount_minor_units=900)]
+        written = {}
+        endpoints = []
+
+        def factory(config, *, model=None, base_url=None, api_key=None):
+            endpoints.append((model, base_url, api_key))
+            return lambda: None
+
+        def write_enriched(**kwargs):
+            written.update(kwargs)
+            return self.approval_path
+
+        approved = EnrichedValidationResult(
+            passes=[EnrichedPassResult(results=[]) for _ in range(3)]
+        )
+
+        FakeDB = fake_db(FIXTURE["taxonomies"]["finance"])
+
+        with (
+            patch.object(runner, "Config", lambda: config),
+            patch.object(runner, "DATABASE_CLASSES", {"finance": FakeDB}),
+            patch.object(runner, "load_enriched_gold_cases", lambda *a, **k: cases),
+            patch.object(runner, "run_enriched_validation", lambda *a, **k: approved),
+            patch.object(runner, "production_categorizer_factory", factory),
+            patch.object(runner, "write_enriched_approval_record", write_enriched),
+        ):
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                code = runner.main(["--database", "finance", "--enriched", "--backup"])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            endpoints,
+            [("enriched-model-id", "https://backup.example/v1", "backup-secret")],
+            buffer.getvalue(),
+        )
+        self.assertEqual(written["base_url"], "https://backup.example/v1")
+        self.assertEqual(written["model"], "enriched-model-id")
+        output = buffer.getvalue()
+        self.assertIn("backup endpoint", output)
+        self.assertNotIn("https://backup.example/v1", output)
+        self.assertNotIn("http://localhost:10100", output)
+
+    def test_backup_requires_enriched(self):
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            code = runner.main(["--database", "finance", "--backup"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("--backup requires --enriched", buffer.getvalue())
+
+    def test_backup_requires_a_backup_model_before_any_database_read(self):
+        config = fake_config()
+        config.enriched_transaction_llm_backup_model = ""
+
+        class ExplodingDB:
+            def __init__(self, debug=False):
+                raise AssertionError("the database must not be read")
+
+        with (
+            patch.object(runner, "Config", lambda: config),
+            patch.object(runner, "DATABASE_CLASSES", {"finance": ExplodingDB}),
+        ):
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                code = runner.main(["--database", "finance", "--enriched", "--backup"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("ENRICHED_TRANSACTION_LLM_BACKUP_MODEL", buffer.getvalue())
+
+    def test_backup_requires_a_distinct_endpoint(self):
+        config = fake_config()
+        config.enriched_transaction_llm_backup_model = (
+            config.enriched_transaction_llm_model
+        )
+        config.enriched_transaction_llm_backup_base_url = ""
+
+        class ExplodingDB:
+            def __init__(self, debug=False):
+                raise AssertionError("the database must not be read")
+
+        with (
+            patch.object(runner, "Config", lambda: config),
+            patch.object(runner, "DATABASE_CLASSES", {"finance": ExplodingDB}),
+        ):
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                code = runner.main(["--database", "finance", "--enriched", "--backup"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("differs from the primary", buffer.getvalue())
+
+    def test_a_backup_url_requires_a_backup_key_before_any_database_read(self):
+        config = fake_config()
+        config.enriched_transaction_llm_backup_api_key = ""
+
+        class ExplodingDB:
+            def __init__(self, debug=False):
+                raise AssertionError("the database must not be read")
+
+        with (
+            patch.object(runner, "Config", lambda: config),
+            patch.object(runner, "DATABASE_CLASSES", {"finance": ExplodingDB}),
+        ):
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                code = runner.main(["--database", "finance", "--enriched", "--backup"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY", buffer.getvalue())
 
 
 PARENTS_CHOICES = [
@@ -466,7 +594,7 @@ class TestParentsEnrichedValidation(unittest.TestCase):
             patch.object(
                 runner,
                 "production_categorizer_factory",
-                lambda config, model=None: Categorizer,
+                lambda config, **kwargs: Categorizer,
             ),
             patch.object(
                 runner,

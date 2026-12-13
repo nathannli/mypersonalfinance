@@ -85,7 +85,7 @@ uv run ruff check
 uv run ruff format --check
 ```
 
-1043 tests, all offline: no database, no network. CI runs the same two gates on
+1049 tests, all offline: no database, no network. CI runs the same two gates on
 Python 3.13 — `pre-commit` and the full unit suite — so a red test fails the PR.
 
 Note the discovery form. `tests/` is not a package, so
@@ -606,35 +606,52 @@ LLM_BASE_URL=https://api.singularityapi.dev/v1
 LLM_API_KEY=${SINGULARITY_API_KEY}
 TRANSACTION_LLM_MODEL=gpt-6-luna
 ENRICHED_TRANSACTION_LLM_MODEL=gpt-6-luna
+ENRICHED_TRANSACTION_LLM_BACKUP_MODEL=glm-5.3-flash
+ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL=https://api.cheaperinference.com/v1
+ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY=${CHEAPER_INFERENCE_API_KEY}
 TRANSACTION_LLM_TIMEOUT_SECONDS=120
 TRANSACTION_LLM_MODE=shadow
 ```
 
-`LLM_API_KEY` holds the value of `SINGULARITY_API_KEY`. Keep the real key in
-`.env` only, never in a tracked file.
+Two providers are called directly; no local proxy is involved. `LLM_BASE_URL`
+and `LLM_API_KEY` serve the primary model. `LLM_API_KEY` holds the value of
+`SINGULARITY_API_KEY`. Keep the real key in `.env` only, never in a tracked
+file.
+
+The backup model may sit on a second provider. Point it at its own endpoint with
+`ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL` and
+`ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY`; leave both blank to keep the primary
+endpoint and key. A backup URL requires its own key: a blank key never falls
+back to the primary key. A backup key without a URL keeps the primary URL and
+uses that key. The loader uses the backup model when the primary is
+unavailable or has no write approval. A backup with the same model ID but a
+different URL counts as its own endpoint.
 
 Use OpenAI (`gpt-`) models. Requests to them send no `temperature`, because they
 reject `0`; other models are still sent `temperature: 0`.
 
 `ENRICHED_TRANSACTION_LLM_MODEL` governs loading and `--enriched` validation for
-both databases; it defaults to `gpt-6-luna`.
-`ENRICHED_TRANSACTION_LLM_BACKUP_MODEL` optionally names a second model, used
-when the primary is unavailable or lacks write approval; in write mode it needs
-its own approval. `ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL` and
-`ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY` point that model at its own provider;
-leave them blank to keep the primary endpoint and key. The backup endpoint is
-part of the backup approval identity, so changing it needs its own gate. `TRANSACTION_LLM_MODEL` governs only unenriched `finance`
-validation. Only the configured base URL and these exact models are ever called. A missing or empty `LLM_API_KEY` becomes a
+both databases; it defaults to `gpt-6-luna`. `TRANSACTION_LLM_MODEL` governs
+only unenriched `finance` validation. A missing or empty `LLM_API_KEY` becomes a
 `provider_error` on the first LLM call, so deterministic-only runs need no key.
 
-`LLM_BASE_URL` is part of the enriched write approval identity, and only
-trailing slashes and surrounding whitespace are normalized. Host spelling and
-port are significant, so `http://127.0.0.1:10102` and
-`http://localhost:10102` are different identities and only the exact approved
-string verifies. The example above points at the Singularity API; a local
-OpenCodex proxy works the same way, and its loopback and LAN listeners are
-different identities. Changing this invalidates the existing enriched approval
-and requires a fresh three-pass gate.
+Each endpoint is its own approval identity: one database, one normalized URL and
+one exact model. Only trailing slashes and surrounding whitespace are
+normalized, so host spelling and port are significant;
+`http://127.0.0.1:10102` and `http://localhost:10102` are different identities.
+Changing a URL or a model invalidates that endpoint's approval and needs a fresh
+three-pass gate:
+
+```sh
+uv run --frozen python validate-transaction-llm-gold.py --database finance --enriched
+uv run --frozen python validate-transaction-llm-gold.py --database finance --enriched --backup
+```
+
+The second command validates the backup model on its own endpoint. It needs a
+backup model or URL that differs from the primary. Add `--database
+parents_finance` for the parents database. Each run writes only its own
+endpoint's record in `.transaction-llm-approval.json`, so one gate never
+overwrites or stands in for the other.
 
 ### Research-first workflow
 
@@ -697,16 +714,15 @@ inserts the expense. Both databases propose a category and a subcategory; choosi
 new subcategory's fixed or variable expense type is yours. Applying a
 suggestion is a manual decision.
 
-### Cloud and proxy trust
+### Cloud trust
 
 `gpt-6-luna` and `glm-5.3-flash` are
 cloud models. Merchant names, amounts, and the live category list for the
 selected database leave the local network when an unknown transaction is
-categorized, and the derived merchant term leaves it during research. The
-configured OpenCodex proxy is the trusted routing boundary: approval binds the
-normalized proxy URL and the exact requested model ID, but it cannot attest
-which upstream route the proxy chooses. Point `LLM_BASE_URL` at a proxy
-you control.
+categorized, and the derived merchant term leaves it during research. Each
+request goes directly to the configured provider endpoint, so approval binds
+the normalized URL and the exact requested model ID. There is no proxy between
+the code and the provider, and no proxy route to trust.
 
 ### Shadow mode and write mode
 
@@ -766,8 +782,8 @@ passing validation runs:
   contexts with user-approved expected results.
 - `.transaction-llm-approval.json` — private, git-ignored approval record
   holding only identity hashes, pass count, and timestamp. Enriched entries are
-  keyed per database and per base URL and model (`finance` also keeps a bare
-  `finance:enriched` entry).
+  keyed per database, normalized endpoint, and model, so the primary and the
+  backup never share a record.
 - `tests/fixtures/transaction_llm_gold_synthetic.json` and
   `tests/fixtures/transaction_llm_gold_enriched_synthetic.json` — tracked,
   synthetic data only, used by the automated tests.
@@ -776,8 +792,13 @@ Validate the protocol you are approving:
 
 ```sh
 uv run --frozen python validate-transaction-llm-gold.py --database finance --enriched
+uv run --frozen python validate-transaction-llm-gold.py --database finance --enriched --backup
 uv run --frozen python validate-transaction-llm-gold.py --database parents_finance --enriched
 ```
+
+`--backup` validates the backup model on its own endpoint and records that
+endpoint's approval. It needs `ENRICHED_TRANSACTION_LLM_BACKUP_MODEL`, so a
+one-provider setup runs only the first command.
 
 `parents_finance` has no unenriched validation or approval. Its replay fails any
 gold case that is held for manual context or hits an invalid rule mapping.
