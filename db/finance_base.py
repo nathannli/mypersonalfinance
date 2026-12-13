@@ -21,7 +21,7 @@ from services.llm_categorizer import (
     EnrichedDecision,
     EnrichedSelect,
     EnrichedSuggestion,
-    OpenCodexCategorizer,
+    LlmCategorizer,
 )
 from services.manual_etransfers import needs_manual_context
 from services.research_packets import (
@@ -253,7 +253,7 @@ class TwoLevelFinanceDB(PostgresDB):
         cost: float,
         card_type: str = "",
         cc_category: str | None = None,
-        categorizer: OpenCodexCategorizer | None = None,
+        categorizer: LlmCategorizer | None = None,
     ) -> TransactionOutcome:
         print(f"Transaction on {date} at {merchant} for {cost}")
         if self.check_if_expense_exists(date, merchant, cost):
@@ -437,7 +437,7 @@ class TwoLevelFinanceDB(PostgresDB):
         context: CanonicalContext,
         packet: ResearchPacket,
         decision: EnrichedDecision,
-        categorizer: OpenCodexCategorizer,
+        categorizer: LlmCategorizer,
     ) -> TransactionOutcome:
         """Map one validated enriched decision to exactly one outcome (V25)."""
         if isinstance(decision, EnrichedAbstain):

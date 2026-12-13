@@ -3,7 +3,7 @@
 This is the only module that turns merchant rows into frozen evidence. It is
 the sole caller of TinyFish (V3) and writes nothing but packets and review
 state: no expense, category, subcategory, deletion, or auto-match mutation,
-and no OpenCodex request (V4).
+and no LLM request (V4).
 """
 
 from __future__ import annotations

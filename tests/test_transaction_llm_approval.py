@@ -22,7 +22,7 @@ from services.gold_validator import (
 )
 from services.llm_categorizer import (
     SYSTEM_PROMPT,
-    OpenCodexCategorizer,
+    LlmCategorizer,
     build_request_bytes,
     build_request_payload,
     canonical_enriched_prompt_bytes,
@@ -758,7 +758,7 @@ class TestValidatorRuntimeParity(unittest.TestCase):
         first = factory()
         second = factory()
 
-        self.assertIsInstance(first, OpenCodexCategorizer)
+        self.assertIsInstance(first, LlmCategorizer)
         self.assertIsNot(first, second)
         self.assertEqual(first.config.model, MODEL)
         self.assertEqual(first.provider_call_count, 0)

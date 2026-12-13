@@ -18,8 +18,8 @@ from services.llm_categorizer import (
     EnrichedExecution,
     EnrichedSelect,
     EnrichedSuggestion,
-    OpenCodexConfig,
-    OpenCodexCategorizer,
+    LlmCategorizerConfig,
+    LlmCategorizer,
 )
 from services.research_packets import (
     FetchedPage,
@@ -150,13 +150,13 @@ def build(response, *, api_key: str = "test-key", mode: str = "shadow"):
 
 
 def build_with(post, *, api_key: str = "test-key", mode: str = "shadow"):
-    config = OpenCodexConfig(
+    config = LlmCategorizerConfig(
         base_url="http://localhost:10100",
         api_key=api_key,
         model="test-model",
         mode=mode,
     )
-    return OpenCodexCategorizer(config, post=post)
+    return LlmCategorizer(config, post=post)
 
 
 class TestExecutionInvariants(unittest.TestCase):

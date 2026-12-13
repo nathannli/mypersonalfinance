@@ -10,7 +10,7 @@ import polars as pl
 from cli.transaction_loader_cli import TransactionLoaderCLI
 from config import Config
 from services.categorizer_factory import WriteAuthorizers
-from services.llm_categorizer import OpenCodexCategorizer
+from services.llm_categorizer import LlmCategorizer
 from services.transaction_llm_approval import ApprovalError
 from services.transaction_categorization import (
     Resolution,
@@ -147,7 +147,7 @@ class TestTransactionLoaderCliLlm(unittest.TestCase):
     def test_categorizer_construction_is_lazy(self):
         categorizer = self.cli._build_categorizer(self.config(), "parents_finance")
 
-        self.assertIsInstance(categorizer, OpenCodexCategorizer)
+        self.assertIsInstance(categorizer, LlmCategorizer)
         self.assertEqual(categorizer.provider_call_count, 0)
         self.assertEqual(categorizer.config.mode, "shadow")
         self.assertEqual(categorizer.config.model, "enriched-model")
@@ -285,7 +285,7 @@ class TestTransactionLoaderCliLlm(unittest.TestCase):
             self.cli.run(args)
 
         categorizer = processor_type.call_args.args[2]
-        self.assertIsInstance(categorizer, OpenCodexCategorizer)
+        self.assertIsInstance(categorizer, LlmCategorizer)
         self.assertEqual(categorizer.provider_call_count, 0)
         processor.process_files.assert_called_once_with("amex", ["statement.csv"])
         results.print_summary.assert_called_once_with(1)

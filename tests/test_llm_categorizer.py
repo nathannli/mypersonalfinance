@@ -4,8 +4,8 @@ import unittest
 import requests
 
 from services.llm_categorizer import (
-    OpenCodexCategorizer,
-    OpenCodexConfig,
+    LlmCategorizer,
+    LlmCategorizerConfig,
     build_request_bytes,
     build_request_payload,
     canonical_prompt_bytes,
@@ -92,7 +92,7 @@ def envelope(content):
     }
 
 
-class TestOpenCodexRequest(unittest.TestCase):
+class TestLlmRequest(unittest.TestCase):
     def test_gpt_model_request_omits_temperature(self):
         payload = build_request_payload(finance_context(), "singularity/gpt-6-luna")
 
@@ -139,31 +139,31 @@ class TestOpenCodexRequest(unittest.TestCase):
             normalize_base_url(" http://localhost:10100/ "), "http://localhost:10100"
         )
         self.assertEqual(
-            OpenCodexConfig("http://localhost:10100/v1", "x").endpoint,
+            LlmCategorizerConfig("http://localhost:10100/v1", "x").endpoint,
             "http://localhost:10100/v1/chat/completions",
         )
         with self.assertRaises(ValueError):
             normalize_base_url("localhost:10100")
         with self.assertRaises(ValueError):
-            OpenCodexConfig("http://localhost:10100", "x", timeout_seconds=0)
+            LlmCategorizerConfig("http://localhost:10100", "x", timeout_seconds=0)
         with self.assertRaises(ValueError):
-            OpenCodexConfig("http://localhost:10100", "x", mode="unsafe")
+            LlmCategorizerConfig("http://localhost:10100", "x", mode="unsafe")
 
 
-class TestOpenCodexCategorizer(unittest.TestCase):
+class TestLlmCategorizer(unittest.TestCase):
     def test_valid_select_uses_configured_endpoint_headers_body_and_timeout(self):
         context = finance_context()
         post = RecordingPost(
             FakeResponse(envelope=envelope('{"action":"select","choice_id":36}'))
         )
-        config = OpenCodexConfig(
+        config = LlmCategorizerConfig(
             base_url="http://localhost:10100/",
             api_key="secret-key",
             model="exact-model",
             timeout_seconds=7.5,
         )
 
-        result = OpenCodexCategorizer(config, post=post).categorize(context)
+        result = LlmCategorizer(config, post=post).categorize(context)
 
         self.assertEqual(result.action, ProviderAction.SELECT)
         self.assertEqual(result.choice_id, 36)
@@ -180,8 +180,8 @@ class TestOpenCodexCategorizer(unittest.TestCase):
         context = finance_context()
         post = RecordingPost(FakeResponse(envelope=envelope('{"action":"abstain"}')))
 
-        result = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x"), post=post
+        result = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x"), post=post
         ).categorize(context)
 
         self.assertEqual(result.action, ProviderAction.ABSTAIN)
@@ -205,8 +205,8 @@ class TestOpenCodexCategorizer(unittest.TestCase):
             )
         )
 
-        result = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x"), post=post
+        result = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x"), post=post
         ).categorize(context)
 
         self.assertEqual(result.action, ProviderAction.SELECT)
@@ -231,8 +231,8 @@ class TestOpenCodexCategorizer(unittest.TestCase):
         for content, expected_reason in cases:
             with self.subTest(content=content):
                 post = RecordingPost(FakeResponse(envelope=envelope(content)))
-                result = OpenCodexCategorizer(
-                    OpenCodexConfig("http://localhost:10100", "x"), post=post
+                result = LlmCategorizer(
+                    LlmCategorizerConfig("http://localhost:10100", "x"), post=post
                 ).categorize(context)
                 self.assertEqual(result.action, ProviderAction.UNRESOLVED)
                 self.assertEqual(result.reason, expected_reason)
@@ -255,8 +255,8 @@ class TestOpenCodexCategorizer(unittest.TestCase):
         for invalid in invalid_envelopes:
             with self.subTest(envelope=invalid):
                 post = RecordingPost(FakeResponse(envelope=invalid))
-                result = OpenCodexCategorizer(
-                    OpenCodexConfig("http://localhost:10100", "x"), post=post
+                result = LlmCategorizer(
+                    LlmCategorizerConfig("http://localhost:10100", "x"), post=post
                 ).categorize(context)
                 self.assertEqual(result.action, ProviderAction.UNRESOLVED)
                 self.assertEqual(result.reason, UnresolvedReason.MALFORMED)
@@ -272,8 +272,8 @@ class TestOpenCodexCategorizer(unittest.TestCase):
         for response, expected_reason in cases:
             with self.subTest(status=response.status_code):
                 post = RecordingPost(response)
-                result = OpenCodexCategorizer(
-                    OpenCodexConfig("http://localhost:10100", "x"), post=post
+                result = LlmCategorizer(
+                    LlmCategorizerConfig("http://localhost:10100", "x"), post=post
                 ).categorize(context)
                 self.assertEqual(result.action, ProviderAction.UNRESOLVED)
                 self.assertEqual(result.reason, expected_reason)
@@ -288,8 +288,8 @@ class TestOpenCodexCategorizer(unittest.TestCase):
         for error, expected_reason in cases:
             with self.subTest(error=type(error).__name__):
                 post = RecordingPost(error=error)
-                result = OpenCodexCategorizer(
-                    OpenCodexConfig("http://localhost:10100", "x"), post=post
+                result = LlmCategorizer(
+                    LlmCategorizerConfig("http://localhost:10100", "x"), post=post
                 ).categorize(context)
                 self.assertEqual(result.action, ProviderAction.UNRESOLVED)
                 self.assertEqual(result.reason, expected_reason)
@@ -300,8 +300,8 @@ class TestOpenCodexCategorizer(unittest.TestCase):
             FakeResponse(envelope=envelope('{"action":"select","choice_id":36}'))
         )
 
-        result = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", ""), post=post
+        result = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", ""), post=post
         ).categorize(context)
 
         self.assertEqual(result.action, ProviderAction.UNRESOLVED)
@@ -309,7 +309,7 @@ class TestOpenCodexCategorizer(unittest.TestCase):
         self.assertEqual(post.calls, [])
 
 
-class TestOpenCodexState(unittest.TestCase):
+class TestLlmState(unittest.TestCase):
     def test_valid_select_is_cached_only_for_identical_context(self):
         first_context = finance_context()
         changed_amount = build_canonical_context(
@@ -322,8 +322,8 @@ class TestOpenCodexState(unittest.TestCase):
         post = RecordingPost(
             FakeResponse(envelope=envelope('{"action":"select","choice_id":36}'))
         )
-        categorizer = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x", mode="shadow"),
+        categorizer = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x", mode="shadow"),
             post=post,
         )
 
@@ -349,8 +349,8 @@ class TestOpenCodexState(unittest.TestCase):
         post = RecordingPost(
             FakeResponse(envelope=envelope('{"action":"select","choice_id":36}'))
         )
-        categorizer = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x"), post=post
+        categorizer = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x"), post=post
         )
 
         categorizer.categorize(first_context)
@@ -362,8 +362,8 @@ class TestOpenCodexState(unittest.TestCase):
     def test_abstain_is_valid_but_never_cached(self):
         context = finance_context()
         post = RecordingPost(FakeResponse(envelope=envelope('{"action":"abstain"}')))
-        categorizer = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x"), post=post
+        categorizer = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x"), post=post
         )
 
         first = categorizer.categorize(context)
@@ -382,8 +382,8 @@ class TestOpenCodexState(unittest.TestCase):
                 FakeResponse(envelope=envelope('{"action":"select","choice_id":999}')),
             ]
         )
-        categorizer = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x"), post=post
+        categorizer = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x"), post=post
         )
 
         first = categorizer.categorize(context)
@@ -400,8 +400,8 @@ class TestOpenCodexState(unittest.TestCase):
     def test_two_timeouts_open_circuit(self):
         context = finance_context()
         post = SequencePost([requests.Timeout("one"), requests.Timeout("two")])
-        categorizer = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x"), post=post
+        categorizer = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x"), post=post
         )
 
         self.assertEqual(
@@ -433,8 +433,8 @@ class TestOpenCodexState(unittest.TestCase):
                 requests.Timeout("two"),
             ]
         )
-        categorizer = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x"), post=post
+        categorizer = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x"), post=post
         )
 
         categorizer.categorize(context)
@@ -450,8 +450,8 @@ class TestOpenCodexState(unittest.TestCase):
     def test_connection_error_opens_circuit_immediately(self):
         context = finance_context()
         post = RecordingPost(error=requests.ConnectionError("offline"))
-        categorizer = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x"), post=post
+        categorizer = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x"), post=post
         )
 
         first = categorizer.categorize(context)
@@ -465,8 +465,8 @@ class TestOpenCodexState(unittest.TestCase):
     def test_non_success_status_opens_circuit_immediately(self):
         context = finance_context()
         post = RecordingPost(FakeResponse(status_code=401))
-        categorizer = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x"), post=post
+        categorizer = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x"), post=post
         )
 
         self.assertEqual(
@@ -485,8 +485,8 @@ class TestOpenCodexState(unittest.TestCase):
         post = RecordingPost(
             FakeResponse(envelope=envelope('{"action":"select","choice_id":36}'))
         )
-        categorizer = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "   "), post=post
+        categorizer = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "   "), post=post
         )
 
         first = categorizer.categorize(context)

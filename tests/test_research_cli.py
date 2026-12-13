@@ -687,7 +687,7 @@ class TestReviewCli(ReviewCliTestCase):
         self.assertIsNone(review_record_for(self.packet.packet_id, root=self.root))
 
     def test_review_cli_is_offline(self):
-        """V3/V35: no TinyFish, OpenCodex, or database module is reachable.
+        """V3/V35: no TinyFish, LLM, or database module is reachable.
 
         Checked structurally against the entry point's own imports rather than
         ``sys.modules``, because the research CLI legitimately imports the
