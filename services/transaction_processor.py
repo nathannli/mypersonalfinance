@@ -12,7 +12,7 @@ from collections.abc import Sequence
 import polars as pl
 
 from db.finance_base import TwoLevelFinanceDB
-from services.llm_categorizer import OpenCodexCategorizer
+from services.llm_categorizer import LlmCategorizer
 from services.transaction_categorization import TransactionStatus
 from services.transaction_loader import TransactionLoader
 from utils.processing_results import ProcessingResults
@@ -30,7 +30,7 @@ class TransactionProcessor:
         self,
         database: TwoLevelFinanceDB,
         loader: TransactionLoader,
-        categorizer: OpenCodexCategorizer,
+        categorizer: LlmCategorizer,
     ):
         """
         Initialize transaction processor.

@@ -719,7 +719,7 @@ class TestRunnerPurity(unittest.TestCase):
         self.assertNotIn("from config", self.source)
         self.assertNotIn("psycopg", self.source)
 
-    def test_no_opencodex_request_path(self):
+    def test_no_llm_request_path(self):
         # V4: no provider client is imported, so no request path exists.
         self.assertNotIn("llm_categorizer", self.source)
         self.assertNotIn("categorizer", self.source)

@@ -7,7 +7,7 @@ human review. Transaction loading only ever reads frozen packets and never
 calls the web.
 
 This CLI writes no expense, category, subcategory, deletion, or auto-match
-rows and makes no OpenCodex request (V4).
+rows and makes no LLM request (V4).
 
 Usage:
     python research-transaction-merchants.py --type amex \

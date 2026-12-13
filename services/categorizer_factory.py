@@ -9,8 +9,8 @@ from dataclasses import dataclass
 
 from config import Config
 from services.llm_categorizer import (
-    OpenCodexCategorizer,
-    OpenCodexConfig,
+    LlmCategorizer,
+    LlmCategorizerConfig,
     normalize_base_url,
 )
 from services.research_packets import ResearchPacket
@@ -78,7 +78,7 @@ def build_categorizer(
     model: str | None = None,
     base_url: str | None = None,
     api_key: str | None = None,
-) -> OpenCodexCategorizer:
+) -> LlmCategorizer:
     """Build a categorizer bound to the configured provider endpoint.
 
     ``model`` selects the exact requested model ID; ``None`` keeps the
@@ -88,8 +88,8 @@ def build_categorizer(
     (V51). ``base_url`` and ``api_key`` override the primary provider; the
     backup categorizer uses them to reach its own endpoint.
     """
-    return OpenCodexCategorizer(
-        OpenCodexConfig(
+    return LlmCategorizer(
+        LlmCategorizerConfig(
             base_url=config.llm_base_url if base_url is None else base_url,
             api_key=config.llm_api_key if api_key is None else api_key,
             model=config.transaction_llm_model if model is None else model,
@@ -104,7 +104,7 @@ def build_categorizer(
 def build_backup_categorizer(
     config: Config,
     enriched_write_authorizer: EnrichedWriteAuthorizer | None,
-) -> OpenCodexCategorizer:
+) -> LlmCategorizer:
     """Build the backup model's categorizer, on its own provider when it has one."""
     base_url, api_key = backup_provider_endpoint(config)
     return build_categorizer(

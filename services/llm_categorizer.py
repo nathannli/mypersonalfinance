@@ -234,7 +234,7 @@ def enriched_protocol(database: str) -> EnrichedProtocol:
 
 
 @dataclass(frozen=True)
-class OpenCodexConfig:
+class LlmCategorizerConfig:
     base_url: str
     api_key: str
     model: str = DEFAULT_TRANSACTION_LLM_MODEL
@@ -503,7 +503,7 @@ class EnrichedExecution:
     decision: EnrichedDecision | None = None
     reason: UnresolvedReason | None = None
     failover_eligible: bool = False
-    source: "OpenCodexCategorizer | None" = None
+    source: "LlmCategorizer | None" = None
 
     def __post_init__(self) -> None:
         if (self.decision is None) == (self.reason is None):
@@ -913,10 +913,10 @@ def parse_enriched_openai_envelope(
     return parse_enriched_provider_content(_envelope_content(envelope), context, packet)
 
 
-class OpenCodexCategorizer:
+class LlmCategorizer:
     def __init__(
         self,
-        config: OpenCodexConfig,
+        config: LlmCategorizerConfig,
         post: Callable[..., requests.Response] | None = None,
         write_authorizer: Callable[[CanonicalContext, int], bool] | None = None,
         enriched_write_authorizer: (
@@ -936,7 +936,7 @@ class OpenCodexCategorizer:
         self.cache_hit_count = 0
         self.consecutive_failures = 0
         self._enriched_availability_failure = False
-        self.enriched_backup: OpenCodexCategorizer | None = None
+        self.enriched_backup: LlmCategorizer | None = None
         self.circuit_open = False
 
     def categorize(self, context: CanonicalContext) -> CategorizationResult:

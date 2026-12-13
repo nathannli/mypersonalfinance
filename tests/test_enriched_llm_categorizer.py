@@ -20,8 +20,8 @@ from services.llm_categorizer import (
     EnrichedAbstain,
     EnrichedSelect,
     EnrichedSuggestion,
-    OpenCodexCategorizer,
-    OpenCodexConfig,
+    LlmCategorizer,
+    LlmCategorizerConfig,
     PARENTS_ENRICHED_PROMPT_VERSION,
     PARENTS_ENRICHED_SYSTEM_PROMPT,
     ResponseValidationError,
@@ -227,8 +227,8 @@ class TestFinanceIdentityIsPinned(unittest.TestCase):
             self.assertEqual(hashlib.sha256(payload).hexdigest(), digest)
 
     def test_cache_key(self):
-        categorizer = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x", model="exact-model-id")
+        categorizer = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x", model="exact-model-id")
         )
 
         self.assertEqual(
@@ -887,8 +887,8 @@ class TestParentsProtocol(unittest.TestCase):
 
     def test_cache_key_binds_the_database_protocol(self):
         packet = make_packet()
-        categorizer = OpenCodexCategorizer(
-            OpenCodexConfig("http://localhost:10100", "x")
+        categorizer = LlmCategorizer(
+            LlmCategorizerConfig("http://localhost:10100", "x")
         )
 
         key = categorizer._enriched_cache_key(parents_context(), packet)
@@ -1043,10 +1043,10 @@ class TestEnrichedModuleBoundary(unittest.TestCase):
 
     def test_execution_path_exists_but_reads_no_store_state(self):
         # T8 adds the execution path; packet-bound cache identity arrives in T11.
-        from services.llm_categorizer import OpenCodexCategorizer
+        from services.llm_categorizer import LlmCategorizer
 
-        self.assertTrue(hasattr(OpenCodexCategorizer, "categorize_enriched"))
-        self.assertFalse(hasattr(OpenCodexCategorizer, "_enriched_cache"))
+        self.assertTrue(hasattr(LlmCategorizer, "categorize_enriched"))
+        self.assertFalse(hasattr(LlmCategorizer, "_enriched_cache"))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 Phase one-and-a-half: a human reads the frozen evidence for a merchant and
 approves or rejects the exact packet hash. Nothing here is automatic, and this
-command makes no TinyFish request, no OpenCodex request, and no database write:
+command makes no TinyFish request, no LLM request, and no database write:
 it reads packets and writes only the ignored review artifact.
 
 Only an approval of an exact `packet_sha256` makes a packet eligible to support

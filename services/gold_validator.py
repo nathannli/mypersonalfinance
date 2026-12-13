@@ -1,8 +1,8 @@
 """Three-pass gold validation for transaction-LLM write approval.
 
 Validation runs through the exact production path: the same canonical
-context builder, prompt/request builder, response schema, OpenCodex
-client, response parser, and semantic validator used at runtime. Each
+context builder, prompt/request builder, response schema, LLM client,
+response parser, and semantic validator used at runtime. Each
 model-routed case requires exactly one fresh provider request. Enriched
 validation can also check deterministic routes without a provider call.
 
@@ -30,7 +30,7 @@ from services.llm_categorizer import (
     EnrichedAbstain,
     EnrichedSelect,
     EnrichedSuggestion,
-    OpenCodexCategorizer,
+    LlmCategorizer,
 )
 from services.manual_etransfers import needs_manual_context
 from services.transaction_categorization import ProviderAction, UnresolvedReason
@@ -46,7 +46,7 @@ from services.transaction_llm_approval import (
 )
 from utils.repo_paths import private_approval_path
 
-CategorizerFactory = Callable[[], OpenCodexCategorizer]
+CategorizerFactory = Callable[[], LlmCategorizer]
 
 
 @dataclass(frozen=True)
@@ -230,7 +230,7 @@ def production_categorizer_factory(
     calls the backup provider's own URL.
     """
 
-    def factory() -> OpenCodexCategorizer:
+    def factory() -> LlmCategorizer:
         return build_categorizer(
             config, model=model, base_url=base_url, api_key=api_key
         )

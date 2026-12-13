@@ -25,7 +25,7 @@ from services.categorizer_factory import (
     write_authorizers_for,
 )
 from services.enriched_categorization import resolve_approved_packet
-from services.llm_categorizer import OpenCodexCategorizer
+from services.llm_categorizer import LlmCategorizer
 from services.transaction_loader import TransactionLoader, statement_files
 from services.transaction_llm_approval import SUPPORTED_DATABASES
 from services.transaction_processor import TransactionProcessor
@@ -172,7 +172,7 @@ Supported card types:
         database_name: str,
         write_authorizer=None,
         enriched_write_authorizer=None,
-    ) -> OpenCodexCategorizer:
+    ) -> LlmCategorizer:
         """Build the categorizer for one database's protocol.
 
         Every supported database is enriched and calls
