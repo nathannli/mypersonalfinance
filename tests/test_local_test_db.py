@@ -15,6 +15,7 @@ class RequireRemoteSourceTest(unittest.TestCase):
             "postgresql://postgres:postgres@127.0.0.1:5433",
             "postgresql://u:p@localhost:5432",
             "postgresql://u:p@[::1]:5432",
+            "postgresql://u:p@db.invalid:5432?hostaddr=127.0.0.1",
             "postgresql:///finance",
         ):
             with self.subTest(uri=uri), self.assertRaises(SystemExit):
@@ -54,17 +55,18 @@ class SplitPasswordTest(unittest.TestCase):
 
 
 class RemoveContainerTest(unittest.TestCase):
-    def removal_args(self, command, exists=True):
+    def removal_args(self, command, state="running"):
         with patch.object(local_test_db, "ensure_docker"):
-            with patch.object(local_test_db, "container_exists", return_value=exists):
+            with patch.object(local_test_db, "container_state", return_value=state):
                 with patch.object(local_test_db, "run") as run:
                     self.assertEqual(local_test_db.main([command]), 0)
         return [c.args for c in run.call_args_list]
 
-    def test_down_keeps_the_volume(self):
-        self.assertEqual(
-            self.removal_args("down"), [("docker", "rm", "-f", "mpf-test-pg")]
-        )
+    def test_down_stops_the_container_and_keeps_the_copy(self):
+        self.assertEqual(self.removal_args("down"), [("docker", "stop", "mpf-test-pg")])
+
+    def test_down_on_a_stopped_container_does_nothing(self):
+        self.assertEqual(self.removal_args("down", state="exited"), [])
 
     def test_docker_clean_removes_this_container_and_its_volume(self):
         self.assertEqual(
@@ -73,7 +75,41 @@ class RemoveContainerTest(unittest.TestCase):
         )
 
     def test_docker_clean_without_a_container_removes_nothing(self):
-        self.assertEqual(self.removal_args("docker-clean", exists=False), [])
+        self.assertEqual(self.removal_args("docker-clean", state=""), [])
+
+    def up_args(self, state, complete=True):
+        with (
+            patch.object(local_test_db, "ensure_docker"),
+            patch.object(local_test_db, "container_state", return_value=state),
+            patch.object(local_test_db, "copy_is_complete", return_value=complete),
+            patch.object(local_test_db, "wait_ready"),
+            patch.object(local_test_db, "prod_uri") as prod,
+            patch.object(local_test_db, "run") as run,
+        ):
+            self.assertEqual(local_test_db.up(), 0)
+        prod.assert_not_called()
+        return [c.args for c in run.call_args_list]
+
+    def test_up_resumes_a_stopped_container_without_a_new_dump(self):
+        self.assertEqual(self.up_args("exited"), [("docker", "start", "mpf-test-pg")])
+
+    def test_up_on_a_running_container_starts_nothing(self):
+        self.assertEqual(self.up_args("running"), [])
+
+    def test_up_refuses_an_incomplete_saved_copy(self):
+        with (
+            patch.object(local_test_db, "ensure_docker"),
+            patch.object(local_test_db, "container_state", return_value="exited"),
+            patch.object(local_test_db, "copy_is_complete", return_value=False),
+            patch.object(local_test_db, "wait_ready"),
+            patch.object(local_test_db, "run") as run,
+        ):
+            with self.assertRaises(SystemExit):
+                local_test_db.up()
+        self.assertEqual(
+            [c.args for c in run.call_args_list],
+            [("docker", "start", "mpf-test-pg")],
+        )
 
 
 if __name__ == "__main__":

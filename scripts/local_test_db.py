@@ -2,13 +2,17 @@
 
 `up` starts a `postgres:18` container (prod runs 18), streams `pg_dump` of both
 prod databases straight into `pg_restore` inside it (no dump file on disk),
-then checks per-table row counts against prod. `down` removes the container
-but leaves its Docker volume, and so the copy, on disk. `docker-clean` removes
-this script's container together with that volume; it touches no other
-container or volume. Prod is only read: `pg_dump` and `SELECT count(*)`.
+then checks per-table row counts against prod. When the container already
+exists, `up` starts it again with the saved copy, so a test session resumes
+without a new dump. A copy that failed before the row-count check has no
+completion marker, and `up` refuses it. `down` stops the container and keeps
+the copy on disk.
+`docker-clean` removes this script's container together with its volume; it
+touches no other container or volume. Prod is only read: `pg_dump` and
+`SELECT count(*)`.
 
-Point the app at the copy for one shell with the export line `up` prints:
-`load_dotenv` never overrides an exported variable, so `.env` stays as is.
+Point the app at the copy for one shell with the export line `up` prints. An
+exported value wins over OpenBao, so every tool in that shell uses the copy.
 
 Usage:
     uv run --frozen python scripts/local_test_db.py up
@@ -41,10 +45,14 @@ LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
 def require_remote_source(uri: str | None) -> str:
     """The prod URI, refusing anything that could be the local copy itself."""
     if not uri:
-        raise SystemExit("POSTGRES_CONNECTION_STRING is missing from .env")
-    if conninfo_to_dict(uri).get("host", "") in LOCAL_HOSTS:
+        raise SystemExit("POSTGRES_CONNECTION_STRING is missing from OpenBao")
+    params = conninfo_to_dict(uri)
+    hostaddr = params.get("hostaddr")
+    if params.get("host", "") in LOCAL_HOSTS or (
+        hostaddr is not None and hostaddr in LOCAL_HOSTS
+    ):
         raise SystemExit(
-            "refusing: .env POSTGRES_CONNECTION_STRING points at a local host"
+            "refusing: the prod POSTGRES_CONNECTION_STRING points at a local host"
         )
     return uri
 
@@ -72,7 +80,8 @@ def ensure_docker() -> None:
         run("colima", "start")
 
 
-def container_exists() -> bool:
+def container_state() -> str:
+    """Empty when the container is absent, else `running`, `exited`, ..."""
     out = run(
         "docker",
         "ps",
@@ -80,11 +89,11 @@ def container_exists() -> bool:
         "--filter",
         f"name=^{CONTAINER}$",
         "--format",
-        "{{.Names}}",
+        "{{.State}}",
         capture_output=True,
         text=True,
     ).stdout
-    return out.strip() == CONTAINER
+    return out.strip()
 
 
 def wait_ready(timeout: float = 60) -> None:
@@ -126,11 +135,70 @@ def table_counts(uri: str) -> dict[str, int]:
         }
 
 
+def copy_is_complete() -> bool:
+    """The marker is written only after every table count matched prod."""
+    return (
+        subprocess.run(
+            [
+                "docker",
+                "exec",
+                CONTAINER,
+                "sh",
+                "-c",
+                'test -f "$PGDATA/.mpf-copy-complete"',
+            ],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
+
+
+def require_complete_copy() -> None:
+    if not copy_is_complete():
+        raise SystemExit(
+            f"{CONTAINER} holds an incomplete copy; run docker-clean, then up"
+        )
+
+
+def print_stale_warning() -> None:
+    print("The copy may be stale or modified by an earlier test run.")
+    print("Run docker-clean, then up, for a fresh copy of prod.")
+
+
+def print_export() -> None:
+    print("\nUse the copy in this shell with:")
+    print(f"  export POSTGRES_CONNECTION_STRING={LOCAL_URI}")
+    print(
+        "Stop it and keep the copy: "
+        "uv run --frozen python scripts/local_test_db.py down"
+    )
+    print(
+        "Remove it, data included: "
+        "uv run --frozen python scripts/local_test_db.py docker-clean"
+    )
+
+
 def up() -> int:
-    source = prod_uri()
     ensure_docker()
-    if container_exists():
-        raise SystemExit(f"{CONTAINER} already exists; run docker-clean first")
+    state = container_state()
+    if state == "running":
+        require_complete_copy()
+        print(f"{CONTAINER} is already running")
+        print_stale_warning()
+        print_export()
+        return 0
+    if state:
+        print(f"Starting {CONTAINER} with its saved copy...")
+        run("docker", "start", CONTAINER, stdout=subprocess.DEVNULL)
+        wait_ready()
+        # The marker lives inside the volume, so it is readable only when the
+        # container runs.
+        require_complete_copy()
+        print_stale_warning()
+        print_export()
+        return 0
+
+    source = prod_uri()
     run(
         "docker",
         "run",
@@ -142,7 +210,6 @@ def up() -> int:
         "-p",
         f"127.0.0.1:{LOCAL_PORT}:5432",
         IMAGE,
-        stdout=subprocess.DEVNULL,
     )
     wait_ready()
     with open(repo_root() / "ddl" / "common" / "databases.sql", "rb") as ddl:
@@ -198,23 +265,32 @@ def up() -> int:
     if failed:
         return 1
 
-    print("\nUse the copy in this shell with:")
-    print(f"  export POSTGRES_CONNECTION_STRING={LOCAL_URI}")
-    print(
-        "Remove it, data included, with: "
-        "uv run --frozen python scripts/local_test_db.py docker-clean"
+    run(
+        "docker",
+        "exec",
+        CONTAINER,
+        "sh",
+        "-c",
+        'touch "$PGDATA/.mpf-copy-complete"',
     )
+    print_export()
     return 0
 
 
 def down(remove_volume: bool = False) -> int:
     ensure_docker()
-    if not container_exists():
+    state = container_state()
+    if not state:
         print(f"{CONTAINER} does not exist")
         return 0
-    flags = ["-f", "-v"] if remove_volume else ["-f"]
-    run("docker", "rm", *flags, CONTAINER, stdout=subprocess.DEVNULL)
-    print(f"Removed {CONTAINER}")
+    if remove_volume:
+        run("docker", "rm", "-f", "-v", CONTAINER, stdout=subprocess.DEVNULL)
+        print(f"Removed {CONTAINER} and its copy")
+    elif state == "running":
+        run("docker", "stop", CONTAINER, stdout=subprocess.DEVNULL)
+        print(f"Stopped {CONTAINER}; the copy stays on disk")
+    else:
+        print(f"{CONTAINER} is already stopped; the copy stays on disk")
     return 0
 
 
