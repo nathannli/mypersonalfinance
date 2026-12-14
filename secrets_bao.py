@@ -72,6 +72,8 @@ EXPECTED_NAMES = (
     "ENRICHED_TRANSACTION_LLM_BACKUP_API_KEY",
     "TRANSACTION_LLM_TIMEOUT_SECONDS",
     "DISCORD_ALERT_URL",
+    "AMEX_BROWSER_BACKEND",
+    "BROWSEROS_DOWNLOAD_DIR",
 )
 
 Runner = Callable[[Sequence[str], float], subprocess.CompletedProcess]

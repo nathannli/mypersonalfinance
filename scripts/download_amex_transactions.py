@@ -83,6 +83,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def amex_browser_backend() -> str:
+    load_bao_secrets(("AMEX_BROWSER_BACKEND",))
     backend = os.environ.get("AMEX_BROWSER_BACKEND", "browserbase").lower()
     if backend not in AMEX_BROWSER_BACKENDS:
         supported = ", ".join(AMEX_BROWSER_BACKENDS)

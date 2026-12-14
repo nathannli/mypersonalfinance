@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tempfile
@@ -53,7 +54,16 @@ class TestDownloadAmexTransactions(unittest.TestCase):
 
     def test_browser_backend_defaults_to_browserbase(self) -> None:
         with patch.dict("os.environ", {}, clear=True):
-            self.assertEqual(downloader.amex_browser_backend(), "browserbase")
+            with patch.object(downloader, "load_bao_secrets"):
+                self.assertEqual(downloader.amex_browser_backend(), "browserbase")
+
+    def test_browser_backend_can_come_from_bao(self) -> None:
+        def from_bao(names, **kwargs):
+            os.environ["AMEX_BROWSER_BACKEND"] = "browseros"
+
+        with patch.dict("os.environ", {}, clear=True):
+            with patch.object(downloader, "load_bao_secrets", side_effect=from_bao):
+                self.assertEqual(downloader.amex_browser_backend(), "browseros")
 
     def test_browser_backend_accepts_browseros(self) -> None:
         with patch.dict("os.environ", {"AMEX_BROWSER_BACKEND": "browseros"}):

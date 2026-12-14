@@ -1,24 +1,18 @@
 # Optional non-secret settings.
 #
-# Secrets come from OpenBao on rpi4. They are not listed here and never belong
-# in this file. Check the store with:
+# Everything else comes from OpenBao on rpi4: credentials, the database URL,
+# model names, the LLM timeout, the Amex browser backend and the BrowserOS
+# download directory. Check the store with:
 #   python -m scripts.bao_secret_status
 #
-# Copy this file to .env only if you need to change one of the settings below.
+# Copy this file to .env only if you need to change a setting below.
 
-AMEX_BROWSER_BACKEND=browseros
-BROWSEROS_MCP_URL=http://127.0.0.1:9010/mcp
-# BrowserOS writes the Simplii and TD exports under the bank's fixed name inside
-# the browser's own download directory, so point this at that directory.
-BROWSEROS_DOWNLOAD_DIR=~/Downloads
+# Default: http://127.0.0.1:9010/mcp
+# BROWSEROS_MCP_URL=http://127.0.0.1:9010/mcp
+
 # Optional: last four digits of the Simplii account to download, needed only
 # when several accounts of the requested type match.
-SIMPLII_ACCOUNT=
-# LLM categorization. Model names and the backup endpoint are settings, not
-# secrets. The API keys come from OpenBao.
-TRANSACTION_LLM_MODEL=gpt-6-luna
-ENRICHED_TRANSACTION_LLM_MODEL=gpt-6-luna
-ENRICHED_TRANSACTION_LLM_BACKUP_MODEL=
-ENRICHED_TRANSACTION_LLM_BACKUP_BASE_URL=
-TRANSACTION_LLM_TIMEOUT_SECONDS=120
+# SIMPLII_ACCOUNT=
+
+# shadow: read and log only. write: save the LLM result. Default: shadow.
 TRANSACTION_LLM_MODE=shadow
