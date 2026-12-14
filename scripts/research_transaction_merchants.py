@@ -24,7 +24,6 @@ import os
 from collections.abc import Mapping, Sequence
 
 import polars as pl
-from dotenv import load_dotenv
 
 from cli.transaction_loader_cli import TransactionLoaderCLI
 from db.my_finance import MyFinanceDB
@@ -52,7 +51,6 @@ from services.tinyfish_research import (
     TinyFishResearchConfig,
 )
 from services.transaction_loader import TransactionLoader
-from utils.repo_paths import repo_root
 
 RECORD_SEPARATOR = "-" * 72
 
@@ -67,7 +65,7 @@ def build_parser() -> argparse.ArgumentParser:
 Two-phase workflow: this command calls TinyFish and freezes evidence;
 `scripts/load_transactions.py` only reads frozen packets.
 
-Requires {TINYFISH_API_KEY_ENV} in the repository .env. Each database keeps its
+Requires {TINYFISH_API_KEY_ENV} in OpenBao. Each database keeps its
 own packets and review decisions.
 
 Usage Examples:
@@ -93,21 +91,19 @@ Usage Examples:
 
 
 def resolve_api_key() -> str:
-    """Read the TinyFish key from .env or Bao, lazily (V39, V48).
+    """Read the TinyFish key from OpenBao, lazily (V39, V48).
 
     Only this entry point reads or validates this key. It is deliberately never
     resolved during Config construction, so the load, cron, and gold-validation
     paths keep working with no TinyFish credentials at all.
     """
 
-    root = repo_root()
-    load_dotenv(root / ".env")
     load_bao_secrets((TINYFISH_API_KEY_ENV,))
     key = os.environ.get(TINYFISH_API_KEY_ENV, "")
     if not key.strip():
         raise ValueError(
             f"{TINYFISH_API_KEY_ENV} is required to research merchants. "
-            f"Add it to {root / '.env'}."
+            "Add it to OpenBao."
         )
     return key.strip()
 

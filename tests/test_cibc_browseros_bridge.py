@@ -160,6 +160,7 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
             alerts = []
             self.enterContext(patch.dict(os.environ))
             os.environ.pop("DISCORD_ALERT_URL", None)
+            self.enterContext(patch.object(bridge, "load_bao_secrets"))
             self.enterContext(patch.object(bridge, "send_alert", alerts.append))
             self.enterContext(
                 patch.object(

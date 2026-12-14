@@ -110,6 +110,7 @@ class TestRogersBrowserOSBridge(unittest.TestCase):
             browser = ScriptedRogersBrowserOS([])
             with (
                 patch.dict(os.environ, {"ROGERS_VERIFICATION_PHONE_SUFFIX": suffix}),
+                patch.object(bridge, "load_bao_secrets"),
                 self.assertRaises(bridge.InteractiveChallengeError),
             ):
                 asyncio.run(bridge.complete_verification(browser, 11, chooser))

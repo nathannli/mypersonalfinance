@@ -182,32 +182,21 @@ class ResearchCliTestCase(CliTestCase):
 
 
 class TestApiKeyResolution(CliTestCase):
-    """V48: the research entry point loads the repository .env itself."""
+    """V48: the research entry point resolves the key itself."""
 
-    def test_the_key_is_read_from_the_repository_env_file(self):
-        (self.root / ".env").write_text(
-            "TINYFISH_API_KEY=from-repo-env\n", encoding="utf-8"
-        )
-        self.patch(research_cli, "repo_root", lambda: self.root)
-
-        with patch.dict(os.environ, {}, clear=True):
+    def test_an_exported_key_wins(self):
+        with patch.dict(os.environ, {"TINYFISH_API_KEY": "from-repo-env"}, clear=True):
             key = research_cli.resolve_api_key()
 
         self.assertEqual(key, "from-repo-env")
 
     def test_the_resolved_key_is_stripped(self):
-        (self.root / ".env").write_text(
-            'TINYFISH_API_KEY="  padded-key  "\n', encoding="utf-8"
-        )
-        self.patch(research_cli, "repo_root", lambda: self.root)
-
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ, {"TINYFISH_API_KEY": "  padded-key  "}, clear=True):
             key = research_cli.resolve_api_key()
 
         self.assertEqual(key, "padded-key")
 
-    def test_a_missing_key_names_the_env_path(self):
-        self.patch(research_cli, "repo_root", lambda: self.root)
+    def test_a_missing_key_names_openbao(self):
         self.patch(research_cli, "load_bao_secrets", lambda names, **kwargs: {})
 
         with patch.dict(os.environ, {}, clear=True):
@@ -215,10 +204,9 @@ class TestApiKeyResolution(CliTestCase):
                 research_cli.resolve_api_key()
 
         self.assertIn("TINYFISH_API_KEY", str(raised.exception))
-        self.assertIn(".env", str(raised.exception))
+        self.assertIn("OpenBao", str(raised.exception))
 
     def test_the_key_can_come_from_bao(self):
-        self.patch(research_cli, "repo_root", lambda: self.root)
         calls = []
 
         def from_bao(names, **kwargs):
@@ -289,7 +277,7 @@ class TestResearchCliGuardRails(ResearchCliTestCase):
         research_source = (
             WORKTREE_ROOT / "scripts" / "research_transaction_merchants.py"
         ).read_text(encoding="utf-8")
-        self.assertIn("load_dotenv", research_source)
+        self.assertIn("load_bao_secrets", research_source)
         self.assertIn("TINYFISH_API_KEY_ENV", research_source)
 
 

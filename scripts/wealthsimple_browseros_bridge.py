@@ -120,7 +120,7 @@ def require_wealthsimple_url(current: str) -> str:
 
 def account_url(link: str) -> str:
     if not link:
-        raise RuntimeError("Wealthsimple account link is missing from .env")
+        raise RuntimeError("Wealthsimple account link is missing from OpenBao")
     return f"{BASE_URL}/{link.lstrip('/')}"
 
 

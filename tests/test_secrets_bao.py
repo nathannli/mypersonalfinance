@@ -2,13 +2,86 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import subprocess
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import secrets_bao
-from secrets_bao import BaoSecretsError, fetch_bao_secrets, load_bao_secrets
+from secrets_bao import (
+    EXPECTED_NAMES,
+    BaoSecretsError,
+    fetch_bao_secrets,
+    load_bao_secrets,
+)
+
+
+def _literal_names(node, constants):
+    """String names in a load call, resolving module-level constants."""
+    if isinstance(node, ast.Constant):
+        return {node.value} if isinstance(node.value, str) else set()
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        found = set()
+        for element in node.elts:
+            found |= _literal_names(element, constants)
+        return found
+    if isinstance(node, ast.Name) and node.id in constants:
+        return {constants[node.id]}
+    return set()
+
+
+class ExpectedNamesAreRequestedTest(unittest.TestCase):
+    """Every name Bao holds is asked for by some caller."""
+
+    def test_every_expected_name_is_requested(self):
+        from config import CONFIG_SECRET_NAMES
+
+        root = Path(__file__).resolve().parents[1]
+        files = [root / "config.py"]
+        for package in ("scripts", "services"):
+            files.extend(sorted((root / package).rglob("*.py")))
+        trees = [ast.parse(path.read_text(encoding="utf-8")) for path in files]
+
+        constants = {}
+        for tree in trees:
+            for node in tree.body:
+                if (
+                    isinstance(node, ast.Assign)
+                    and len(node.targets) == 1
+                    and isinstance(node.targets[0], ast.Name)
+                    and isinstance(node.value, ast.Constant)
+                    and isinstance(node.value.value, str)
+                ):
+                    constants[node.targets[0].id] = node.value.value
+
+        requested = set(CONFIG_SECRET_NAMES)
+        for tree in trees:
+            file_constants = {
+                node.targets[0].id: node.value.value
+                for node in tree.body
+                if isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+            }
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                name = getattr(func, "id", None) or getattr(func, "attr", None)
+                if name not in {
+                    "load_bao_secrets",
+                    "fetch_bao_secrets",
+                    "read_env",
+                }:
+                    continue
+                for arg in node.args:
+                    requested |= _literal_names(arg, {**constants, **file_constants})
+
+        self.assertEqual(set(EXPECTED_NAMES) - requested, set())
 
 
 class FakeRunner:

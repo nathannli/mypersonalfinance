@@ -645,8 +645,11 @@ class TestAmexBrowserOSBridge(unittest.TestCase):
 
     def test_missing_credentials_are_actionable_without_values(self):
         with patch.dict(os.environ, {}, clear=True):
-            with self.assertRaisesRegex(RuntimeError, "AMEX_USER and AMEX_PASSWORD"):
-                bridge.credentials()
+            with patch.object(bridge, "load_bao_secrets"):
+                with self.assertRaisesRegex(
+                    RuntimeError, "AMEX_USER and AMEX_PASSWORD"
+                ):
+                    bridge.credentials()
 
     def test_v1_page_from_response_structured_and_legacy(self):
         self.assertEqual(

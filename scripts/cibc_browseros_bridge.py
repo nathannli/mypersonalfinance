@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
+from secrets_bao import load_bao_secrets
 from scripts import browseros_common as common
 from scripts.browseros_common import (
     FastMCPBrowserOSSession,
@@ -110,6 +111,7 @@ async def authenticate(session, page, user: str, password: str) -> None:
                 )
             mfa_deadline = time.monotonic() + 180
             require_origin(current, secret=True)
+            load_bao_secrets(("DISCORD_ALERT_URL",))
             if not os.environ.get("DISCORD_ALERT_URL"):
                 logger.warning("DISCORD_ALERT_URL missing; reminder not delivered")
             send_alert(

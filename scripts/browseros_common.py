@@ -525,6 +525,7 @@ def send_alert(message: str) -> None:
     notification must not abort a sign-in the person can still approve.
     """
     logger.warning(message)
+    load_bao_secrets(("DISCORD_ALERT_URL",))
     url = os.environ.get("DISCORD_ALERT_URL", "")
     if not url:
         return
