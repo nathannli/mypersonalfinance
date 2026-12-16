@@ -52,7 +52,11 @@ class TestDownloader(unittest.TestCase):
     @patch.object(downloader, "run_scrape")
     def test_missing_credentials_fail_before_browser(self, run_scrape):
         env = {"SIMPLII_USER": "", "SIMPLII_PASSWORD": ""}
-        with patch.dict(os.environ, env), tempfile.TemporaryDirectory() as directory:
+        with (
+            patch.dict(os.environ, env),
+            patch.object(download_cli, "load_bao_secrets"),
+            tempfile.TemporaryDirectory() as directory,
+        ):
             with self.assertRaisesRegex(RuntimeError, "SIMPLII_USER"):
                 downloader.run(Path(directory), "finance", "visa", date(2026, 9, 1))
         run_scrape.assert_not_called()

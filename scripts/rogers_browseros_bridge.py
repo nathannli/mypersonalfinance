@@ -5,7 +5,7 @@ It drives the BrowserOS-managed profile in a new tab, fills credentials only
 after the page origin is confirmed to be a rogersbank.com host, and ends the
 run on a CAPTCHA instead of working around it. Rogers' identity verification
 offers several delivery options; the bridge selects the one ending in
-ROGERS_VERIFICATION_PHONE_SUFFIX (four digits, from .env),
+ROGERS_VERIFICATION_PHONE_SUFFIX (four digits, from OpenBao),
 reads the SMS code from this machine's Messages database through the shared
 wait_for_sms_code helper, and fills it. It then exports the card activity as
 CSV, one statement month at a time. Every download is saved by the browser as
@@ -26,6 +26,7 @@ from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
+from secrets_bao import load_bao_secrets
 from scripts import browseros_common as common
 from scripts.browseros_common import (
     BrowserOSSession,
@@ -184,11 +185,12 @@ async def complete_verification(
     session: BrowserOSSession, page: int, current: str
 ) -> None:
     """Answer the identity check with the approved option and the Messages code."""
+    load_bao_secrets((PHONE_SUFFIX_VARIABLE,))
     suffix = os.environ.get(PHONE_SUFFIX_VARIABLE, "")
     # An empty suffix would match every option.
     if not re.fullmatch(r"\d{4}", suffix):
         raise InteractiveChallengeError(
-            f"{PHONE_SUFFIX_VARIABLE} must be configured locally as four digits"
+            f"{PHONE_SUFFIX_VARIABLE} must be four digits in OpenBao"
         )
     ref = verification_option(current, suffix)
     if ref is None:

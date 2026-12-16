@@ -11,6 +11,7 @@ from pathlib import Path
 from config import Config
 from scripts.browser_common import loader_command, validate_download
 from scripts.wealthsimple_browseros_bridge import run_scrape, write_csv
+from secrets_bao import load_bao_secrets
 
 ACCOUNTS = {"debit": "ws_debit", "credit": "ws_credit"}
 
@@ -37,13 +38,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def credentials() -> tuple[str, str, str]:
+    load_bao_secrets(("WS_EMAIL", "WS_PASSWORD", "WS_TOTP_SECRET"))
     values = tuple(
         os.environ.get(name, "")
         for name in ("WS_EMAIL", "WS_PASSWORD", "WS_TOTP_SECRET")
     )
     if not all(values):
         raise RuntimeError(
-            "WS_EMAIL, WS_PASSWORD and WS_TOTP_SECRET must be configured locally"
+            "WS_EMAIL, WS_PASSWORD and WS_TOTP_SECRET are missing from OpenBao"
         )
     return values
 
@@ -52,7 +54,7 @@ def account_link(config: Config, account: str) -> str:
     link = config.ws_debt_link if account == "debit" else config.ws_credit_link
     if not link:
         name = "WS_DEBIT_LINK" if account == "debit" else "WS_CREDIT_LINK"
-        raise RuntimeError(f"{name} must be configured locally")
+        raise RuntimeError(f"{name} is missing from OpenBao")
     return link
 
 

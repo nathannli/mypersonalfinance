@@ -26,6 +26,8 @@ from urllib.parse import urlparse
 
 from fastmcp import Client
 
+from secrets_bao import load_bao_secrets
+
 # send_alert's log lines keep the logger name they printed before the move (V4).
 logger = logging.getLogger("td_browseros_bridge")
 
@@ -258,6 +260,7 @@ def page_from_response(response: Any) -> int:
 
 
 def browseros_download_dir() -> Path:
+    load_bao_secrets(("BROWSEROS_DOWNLOAD_DIR",))
     return (
         Path(os.environ.get("BROWSEROS_DOWNLOAD_DIR", DEFAULT_BROWSEROS_DOWNLOAD_DIR))
         .expanduser()
@@ -522,6 +525,7 @@ def send_alert(message: str) -> None:
     notification must not abort a sign-in the person can still approve.
     """
     logger.warning(message)
+    load_bao_secrets(("DISCORD_ALERT_URL",))
     url = os.environ.get("DISCORD_ALERT_URL", "")
     if not url:
         return

@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 from dotenv import load_dotenv
 from fastmcp import FastMCP
 
+from secrets_bao import load_bao_secrets
 from scripts.browser_common import move_download, validate_download
 from scripts import browseros_common as common
 from scripts.browseros_common import (
@@ -41,10 +42,11 @@ mcp = FastMCP("Amex BrowserOS Bridge")
 
 
 def credentials() -> tuple[str, str]:
+    load_bao_secrets(("AMEX_USER", "AMEX_PASSWORD"))
     user = os.environ.get("AMEX_USER")
     password = os.environ.get("AMEX_PASSWORD")
     if not user or not password:
-        raise RuntimeError("AMEX_USER and AMEX_PASSWORD must be configured locally")
+        raise RuntimeError("AMEX_USER and AMEX_PASSWORD are missing from OpenBao")
     return user, password
 
 

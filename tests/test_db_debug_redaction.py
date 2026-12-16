@@ -12,8 +12,9 @@ class DebugOutputRedactionTest(unittest.TestCase):
         url = "postgresql://someuser:s3cret-pw@db.invalid:5432"
         output = io.StringIO()
         with patch.dict(os.environ, {"POSTGRES_CONNECTION_STRING": url}):
-            with redirect_stdout(output):
-                database = ParentsFinanceDB(debug=True)
+            with patch("config.load_bao_secrets"):
+                with redirect_stdout(output):
+                    database = ParentsFinanceDB(debug=True)
 
         self.assertEqual(database.uri, f"{url}/parents_finance")
         for secret in ("s3cret-pw", "someuser", "db.invalid"):

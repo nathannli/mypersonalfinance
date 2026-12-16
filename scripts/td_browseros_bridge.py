@@ -5,7 +5,7 @@ It drives the BrowserOS-managed profile in a new tab, fills credentials only
 after the page origin is confirmed to be a td.com host, and ends the run on a
 CAPTCHA instead of working around it. When TD asks for two-step verification,
 the bridge has the code texted to the number ending in
-TD_VERIFICATION_PHONE_SUFFIX (four digits, from .env), reads it from this
+TD_VERIFICATION_PHONE_SUFFIX (four digits, from OpenBao), reads it from this
 machine's Messages database through the shared wait_for_sms_code helper, and
 fills it. Any other verification screen is left to a person: the bridge posts one
 notice to the Discord alert bot and then waits for the signed-in page. It then exports the
@@ -27,6 +27,7 @@ from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
+from secrets_bao import load_bao_secrets
 from scripts import browseros_common as common
 from scripts.browseros_common import (
     BrowserOSSession,
@@ -270,10 +271,11 @@ async def complete_verification(
     session: BrowserOSSession, page: int, current: str
 ) -> None:
     """Have the code texted to the approved number, then fill it from Messages."""
+    load_bao_secrets((PHONE_SUFFIX_VARIABLE,))
     suffix = os.environ.get(PHONE_SUFFIX_VARIABLE, "")
     if not re.fullmatch(r"\d{4}", suffix):
         raise InteractiveChallengeError(
-            f"{PHONE_SUFFIX_VARIABLE} must be configured locally as four digits"
+            f"{PHONE_SUFFIX_VARIABLE} must be four digits in OpenBao"
         )
     rows = await session.call("evaluate_in_page", {"page": page, "func": TEXT_ME_ROWS})
     ref = text_me_button(current, rows if isinstance(rows, list) else [], suffix)

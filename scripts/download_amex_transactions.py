@@ -25,6 +25,7 @@ from scripts.browser_common import (
     validate_download,
     wait_for_sms_code,
 )
+from secrets_bao import load_bao_secrets
 
 load_dotenv()
 
@@ -82,6 +83,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def amex_browser_backend() -> str:
+    load_bao_secrets(("AMEX_BROWSER_BACKEND",))
     backend = os.environ.get("AMEX_BROWSER_BACKEND", "browserbase").lower()
     if backend not in AMEX_BROWSER_BACKENDS:
         supported = ", ".join(AMEX_BROWSER_BACKENDS)
@@ -220,6 +222,7 @@ def browse_fill(selector: str, value: str, field_name: str) -> None:
 
 
 def fill_browserbase_credentials() -> None:
+    load_bao_secrets(("AMEX_USER", "AMEX_PASSWORD"))
     browse_fill(
         "#eliloUserID",
         os.environ.get("AMEX_USER", ""),

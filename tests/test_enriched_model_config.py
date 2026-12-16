@@ -53,7 +53,8 @@ class TestConfigModelDefaults(unittest.TestCase):
             os.environ, {"POSTGRES_CONNECTION_STRING": "postgresql://x"}, clear=True
         ):
             with patch("config.load_dotenv"):
-                config = Config()
+                with patch("config.load_bao_secrets"):
+                    config = Config()
 
         self.assertEqual(config.enriched_transaction_llm_model, "gpt-6-luna")
         self.assertEqual(config.transaction_llm_model, "gpt-6-luna")
@@ -64,7 +65,8 @@ class TestConfigModelDefaults(unittest.TestCase):
             "ENRICHED_TRANSACTION_LLM_MODEL": ENRICHED_MODEL,
         }
         with patch.dict(os.environ, environment, clear=True):
-            config = Config()
+            with patch("config.load_bao_secrets"):
+                config = Config()
 
         self.assertEqual(config.transaction_llm_model, LEGACY_MODEL)
         self.assertEqual(config.enriched_transaction_llm_model, ENRICHED_MODEL)
@@ -75,7 +77,8 @@ class TestConfigModelDefaults(unittest.TestCase):
             "TINYFISH_API_KEY": "secret",
         }
         with patch.dict(os.environ, environment, clear=True):
-            config = Config()
+            with patch("config.load_bao_secrets"):
+                config = Config()
 
         self.assertFalse(hasattr(config, "tinyfish_api_key"))
 

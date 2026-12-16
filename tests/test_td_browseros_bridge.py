@@ -179,6 +179,7 @@ class TestTDBrowserOSBridge(unittest.TestCase):
             )
             with (
                 patch.dict(os.environ, {"TD_VERIFICATION_PHONE_SUFFIX": suffix}),
+                patch.object(bridge, "load_bao_secrets"),
                 self.assertRaises(bridge.InteractiveChallengeError),
             ):
                 asyncio.run(

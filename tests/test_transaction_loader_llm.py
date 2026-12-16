@@ -29,7 +29,8 @@ class TestTransactionLlmConfig(unittest.TestCase):
         }
         with patch.dict(os.environ, environment, clear=True):
             with patch("config.load_dotenv"):
-                config = Config()
+                with patch("config.load_bao_secrets"):
+                    config = Config()
 
         self.assertEqual(config.llm_base_url, "http://localhost:10100")
         self.assertEqual(config.llm_api_key, "")
@@ -47,7 +48,8 @@ class TestTransactionLlmConfig(unittest.TestCase):
             clear=True,
         ):
             with patch("config.load_dotenv"):
-                config = Config()
+                with patch("config.load_bao_secrets"):
+                    config = Config()
 
         self.assertEqual(config.enriched_transaction_llm_model, "gpt-6-luna")
         self.assertEqual(
@@ -61,7 +63,8 @@ class TestTransactionLlmConfig(unittest.TestCase):
             "ENRICHED_TRANSACTION_LLM_MODEL": "enriched/model",
         }
         with patch.dict(os.environ, environment, clear=True):
-            config = Config()
+            with patch("config.load_bao_secrets"):
+                config = Config()
 
         self.assertEqual(config.transaction_llm_model, "legacy/model")
         self.assertEqual(config.enriched_transaction_llm_model, "enriched/model")
@@ -73,7 +76,8 @@ class TestTransactionLlmConfig(unittest.TestCase):
             "TINYFISH_API_KEY": "secret",
         }
         with patch.dict(os.environ, environment, clear=True):
-            config = Config()
+            with patch("config.load_bao_secrets"):
+                config = Config()
 
         self.assertFalse(hasattr(config, "tinyfish_api_key"))
         self.assertNotIn("TINYFISH", dir(config))
@@ -87,7 +91,8 @@ class TestTransactionLlmConfig(unittest.TestCase):
             "TRANSACTION_LLM_MODE": "write",
         }
         with patch.dict(os.environ, environment, clear=True):
-            config = Config()
+            with patch("config.load_bao_secrets"):
+                config = Config()
 
         self.assertEqual(config.llm_base_url, "http://proxy:20200/v1")
         self.assertEqual(config.llm_api_key, "secret")
@@ -103,7 +108,8 @@ class TestTransactionLlmConfig(unittest.TestCase):
         }
         with patch.dict(os.environ, environment, clear=True):
             with patch("config.load_dotenv"):
-                config = Config()
+                with patch("config.load_bao_secrets"):
+                    config = Config()
 
         self.assertEqual(config.enriched_transaction_llm_backup_model, "backup/model")
         self.assertEqual(
@@ -122,8 +128,9 @@ class TestTransactionLlmConfig(unittest.TestCase):
         ):
             with self.subTest(environment=environment):
                 with patch.dict(os.environ, environment, clear=True):
-                    with self.assertRaises(ValueError):
-                        Config()
+                    with patch("config.load_bao_secrets"):
+                        with self.assertRaises(ValueError):
+                            Config()
 
 
 class TestTransactionLoaderCliLlm(unittest.TestCase):

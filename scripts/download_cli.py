@@ -21,6 +21,7 @@ from pathlib import Path
 import polars as pl
 
 from scripts.browser_common import discard, loader_command, validate_download
+from secrets_bao import load_bao_secrets
 from sources.registry import get_card_class
 
 DATABASES = ("finance", "parents_finance")
@@ -51,10 +52,11 @@ class DownloadSpec:
 
 
 def read_env(*names: str) -> tuple[str, ...]:
+    load_bao_secrets(names)
     values = tuple(os.environ.get(name, "") for name in names)
     if not all(values):
         listed = " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
-        raise RuntimeError(f"{listed} must be configured locally")
+        raise RuntimeError(f"{listed} is missing from OpenBao")
     return values
 
 

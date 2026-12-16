@@ -86,7 +86,11 @@ class TestDownloader(unittest.TestCase):
             "WS_TOTP_SECRET": "",
             "WS_DEBIT_LINK": "x",
         }
-        with patch.dict(os.environ, env), patch.object(downloader, "Config") as config:
+        with (
+            patch.dict(os.environ, env),
+            patch.object(downloader, "load_bao_secrets"),
+            patch.object(downloader, "Config") as config,
+        ):
             config.return_value.ws_debt_link = "x"
             with self.assertRaisesRegex(RuntimeError, "WS_TOTP_SECRET"):
                 downloader.run(Path("/tmp/none"), "finance", "debit", date(2026, 9, 1))
