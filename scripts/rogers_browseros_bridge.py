@@ -190,7 +190,7 @@ async def complete_verification(
     # An empty suffix would match every option.
     if not re.fullmatch(r"\d{4}", suffix):
         raise InteractiveChallengeError(
-            f"{PHONE_SUFFIX_VARIABLE} must be configured locally as four digits"
+            f"{PHONE_SUFFIX_VARIABLE} must be four digits in OpenBao"
         )
     ref = verification_option(current, suffix)
     if ref is None:

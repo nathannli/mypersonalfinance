@@ -46,7 +46,7 @@ def credentials() -> tuple[str, str]:
     user = os.environ.get("AMEX_USER")
     password = os.environ.get("AMEX_PASSWORD")
     if not user or not password:
-        raise RuntimeError("AMEX_USER and AMEX_PASSWORD must be configured locally")
+        raise RuntimeError("AMEX_USER and AMEX_PASSWORD are missing from OpenBao")
     return user, password
 
 

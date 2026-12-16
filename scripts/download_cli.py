@@ -56,7 +56,7 @@ def read_env(*names: str) -> tuple[str, ...]:
     values = tuple(os.environ.get(name, "") for name in names)
     if not all(values):
         listed = " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
-        raise RuntimeError(f"{listed} must be configured locally")
+        raise RuntimeError(f"{listed} is missing from OpenBao")
     return values
 
 

@@ -160,8 +160,8 @@ downloader never connects to PostgreSQL or runs the loader. The workflow
 supports an account with exactly one Amex card. `--months` accepts specific
 months as well as `latest`.
 
-To use BrowserOS neo instead of Browserbase, set `AMEX_BROWSER_BACKEND=browseros`
-in the shell or `.env`. That route opens a task-owned tab, reuses its authenticated profile
+`AMEX_BROWSER_BACKEND` comes from OpenBao, where it is set to `browseros`; an
+exported value still wins. That route opens a task-owned tab, reuses its authenticated profile
 when available, and otherwise fills `AMEX_USER`/`AMEX_PASSWORD`, selects SMS
 delivery, reads a recent Amex code through `macos-messages`, and submits it.
 
@@ -368,9 +368,8 @@ The TD downloader signs in to TD EasyWeb through BrowserOS neo and exports the
 joint chequing account or the Cash Back Visa as CSV. It reads `TD_USER` (the
 username or access card number) and `TD_PASSWORD` from OpenBao.
 When TD asks for two-step verification, the run has the code texted to the number
-ending in `TD_VERIFICATION_PHONE_SUFFIX` (its last four digits, a non-secret
-setting) and reads
-it from this machine's Messages (the terminal needs Full Disk Access). Any other verification screen is left to a person: the run prints one
+ending in `TD_VERIFICATION_PHONE_SUFFIX` (its last four digits, from OpenBao) and
+reads it from this machine's Messages (the terminal needs Full Disk Access). Any other verification screen is left to a person: the run prints one
 notice, posts the same text to the Discord alert bot when `DISCORD_ALERT_URL` is
 set, and then waits up to five minutes for the signed-in page.
 
@@ -445,9 +444,8 @@ The Rogers downloader signs in to Rogers Bank self-serve through BrowserOS neo
 and exports the Rogers Red World Elite Mastercard activity as CSV. It reads
 `ROGERS_USER` and `ROGERS_PASSWORD` from OpenBao. Rogers' identity
 verification offers several delivery options; the run selects the one ending in
-`ROGERS_VERIFICATION_PHONE_SUFFIX` (the phone's last four digits, a non-secret
-setting) and
-reads the texted code from this machine's Messages app
+`ROGERS_VERIFICATION_PHONE_SUFFIX` (the phone's last four digits, from OpenBao)
+and reads the texted code from this machine's Messages app
 (`wait_for_sms_code` in `scripts/browser_common.py`), so no one has to relay the
 code. The code is never printed or logged.
 
@@ -551,10 +549,11 @@ simulation and CIBC-specific overlap/parity check.
 
 ## Triangle (Canadian Tire) Mastercard transaction download
 
-Configure `TRIANGLE_USER`, `TRIANGLE_PASSWORD`, and `BROWSEROS_MCP_URL` locally in
-`.env`. Keep BrowserOS neo running. `BROWSEROS_DOWNLOAD_DIR` must match its
-download directory. Run from an interactive terminal, or from an agent as
-described in [Code prompts in agent runs](#code-prompts-in-agent-runs):
+`TRIANGLE_USER` and `TRIANGLE_PASSWORD` come from OpenBao. `BROWSEROS_MCP_URL` is
+optional; set it in the shell or `.env`. Keep BrowserOS neo running.
+`BROWSEROS_DOWNLOAD_DIR` must match its download directory. Run from an
+interactive terminal, or from an agent as described in
+[Code prompts in agent runs](#code-prompts-in-agent-runs):
 
 ```sh
 uv run --frozen python -m scripts.download_triangle_transactions \

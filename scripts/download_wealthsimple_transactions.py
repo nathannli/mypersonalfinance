@@ -45,7 +45,7 @@ def credentials() -> tuple[str, str, str]:
     )
     if not all(values):
         raise RuntimeError(
-            "WS_EMAIL, WS_PASSWORD and WS_TOTP_SECRET must be configured locally"
+            "WS_EMAIL, WS_PASSWORD and WS_TOTP_SECRET are missing from OpenBao"
         )
     return values
 
@@ -54,7 +54,7 @@ def account_link(config: Config, account: str) -> str:
     link = config.ws_debt_link if account == "debit" else config.ws_credit_link
     if not link:
         name = "WS_DEBIT_LINK" if account == "debit" else "WS_CREDIT_LINK"
-        raise RuntimeError(f"{name} must be configured locally")
+        raise RuntimeError(f"{name} is missing from OpenBao")
     return link
 
 

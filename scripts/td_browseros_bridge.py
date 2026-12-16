@@ -275,7 +275,7 @@ async def complete_verification(
     suffix = os.environ.get(PHONE_SUFFIX_VARIABLE, "")
     if not re.fullmatch(r"\d{4}", suffix):
         raise InteractiveChallengeError(
-            f"{PHONE_SUFFIX_VARIABLE} must be configured locally as four digits"
+            f"{PHONE_SUFFIX_VARIABLE} must be four digits in OpenBao"
         )
     rows = await session.call("evaluate_in_page", {"page": page, "func": TEXT_ME_ROWS})
     ref = text_me_button(current, rows if isinstance(rows, list) else [], suffix)
