@@ -92,11 +92,40 @@ uv run ruff check
 uv run ruff format --check
 ```
 
-1078 tests, all offline: no database, no network. CI runs the same two gates on
+1082 tests, all offline: no database, no network. CI runs the same two gates on
 Python 3.13 — `pre-commit` and the full unit suite — so a red test fails the PR.
 
 Note the discovery form. `tests/` is not a package, so
 `uv run python -m unittest tests.test_x` fails; use `discover -s tests`.
+
+## testing against a copy of prod
+
+`scripts/local_test_db.py` runs a disposable Postgres 18 container on port 5433
+and copies both prod databases into it. It reads prod only: `pg_dump` and
+`SELECT count(*)`. It then checks every table's row count against prod.
+
+```sh
+uv run --frozen python scripts/local_test_db.py up
+```
+
+`up` prints the export line. Run it, then use the copy like prod:
+
+```sh
+export POSTGRES_CONNECTION_STRING=postgresql://postgres:postgres@127.0.0.1:5433
+uv run --frozen python -m scripts.load_transactions --type ws_debit \
+  --filepath ~/Downloads/statement.csv --database finance
+```
+
+An exported `POSTGRES_CONNECTION_STRING` wins over OpenBao, so that shell writes
+to the copy and not to prod. Open a new shell, or unset the variable, to go back
+to prod.
+
+- `down` stops the container and keeps the copy for the next `up`.
+- `docker-clean` removes the container and its copy.
+- `up` copies prod again only when it creates the container. Run
+  `docker-clean` first to refresh a stale copy.
+- `up` refuses a copy that failed before the row-count check. Run
+  `docker-clean`, then `up`, to copy prod again.
 
 ## loading transactions
 
