@@ -404,6 +404,112 @@ class TestAmexBrowserOSBridge(unittest.TestCase):
             )
         )
 
+    def test_navigation_dismisses_new_statement_activity_welcome_dialog(self):
+        dashboard = """[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/dashboard]
+- button "Statement" [ref=e8]"""
+        statements = """[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity/statements]
+- link "Export Statement Data" [ref=e9]"""
+        activity_link = """[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity/statements]
+- link "Go to Statement Activity" [ref=e10]"""
+        welcome = """[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity?days=30]
+- dialog [ref=e58]
+  - button "Close" [ref=e59]
+  - heading "Welcome to the New Statement Activity" [level=2]
+  - button "Explore On My Own" [ref=e60]
+  - button "Learn What's New" [ref=e61]"""
+        activity = """[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity?days=30]
+- button "Download" [ref=e67]"""
+        browser = FakeBrowserOS(
+            [
+                dashboard,
+                None,
+                statements,
+                None,
+                activity_link,
+                None,
+                welcome,
+                None,
+                activity,
+            ]
+        )
+
+        result = asyncio.run(bridge.navigate_to_activity(browser, 3))
+
+        self.assertIn('button "Download"', result)
+        self.assertEqual(
+            [call[1].get("ref") for call in browser.calls if call[0] == "act"],
+            ["e8", "e9", "e10", "e60"],
+        )
+
+    def test_export_dismisses_welcome_dialog_while_waiting_for_download_control(self):
+        activity = "[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity/]"
+        welcome = """[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity]
+- dialog [ref=e58]
+  - heading "Welcome to the New Statement Activity" [level=2]
+  - button "Explore On My Own" [ref=e60]"""
+        ready = """[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity/]
+- button "Download" [ref=e20]"""
+        dialog = """[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity/]
+- radio "CSV" [ref=e21]
+- link "Download" [ref=e22]"""
+        closed = "[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity/]"
+        browser = FakeBrowserOS(
+            [
+                welcome,
+                None,
+                ready,
+                None,
+                dialog,
+                None,
+                dialog,
+                {"path": "/tmp/activity.csv"},
+                closed,
+            ]
+        )
+
+        with patch.object(
+            bridge, "download_path", return_value=Path("/tmp/activity.csv")
+        ):
+            downloaded = asyncio.run(bridge.export_latest_csv(browser, 3, activity))
+
+        self.assertEqual(downloaded, Path("/tmp/activity.csv"))
+        self.assertEqual(
+            [call[1].get("ref") for call in browser.calls if call[0] == "act"],
+            ["e60", "e20", "e21"],
+        )
+        self.assertEqual(
+            [call[1].get("ref") for call in browser.calls if call[0] == "download"],
+            ["e22"],
+        )
+
+    def test_welcome_dialog_falls_back_to_close_and_matches_case_insensitively(self):
+        welcome = """[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity]
+- dialog [ref=e58]
+  - button "Close" [ref=e59]
+  - heading "WELCOME TO THE NEW STATEMENT ACTIVITY" [level=2]"""
+        closed = """[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity]
+- button "Download" [ref=e67]"""
+        browser = FakeBrowserOS([None, closed])
+
+        result = asyncio.run(bridge.dismiss_activity_welcome(browser, 3, welcome))
+
+        self.assertIn('button "Download"', result)
+        self.assertEqual(browser.calls[0][0], "act")
+        self.assertEqual(browser.calls[0][1]["ref"], "e59")
+
+    @patch.object(bridge, "ACTION_TIMEOUT_SECONDS", 0.05)
+    def test_welcome_dialog_fails_when_it_never_closes(self):
+        welcome = """[UNTRUSTED_PAGE_CONTENT origin=https://global.americanexpress.com/activity]
+- dialog [ref=e58]
+  - heading "Welcome to the New Statement Activity" [level=2]
+  - button "Explore On My Own" [ref=e60]"""
+        browser = RepeatingBrowserOS(welcome)
+
+        with self.assertRaisesRegex(RuntimeError, "welcome dialog to close"):
+            asyncio.run(bridge.dismiss_activity_welcome(browser, 3, welcome))
+
+        self.assertEqual(browser.calls[0][1]["ref"], "e60")
+
     def test_v26_login_destination_does_not_count_as_authenticated(self):
         self.assertFalse(
             bridge.is_authenticated_page(
