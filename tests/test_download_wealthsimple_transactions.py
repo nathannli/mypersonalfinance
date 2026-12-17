@@ -91,7 +91,7 @@ class TestDownloader(unittest.TestCase):
             patch.object(downloader, "load_bao_secrets"),
             patch.object(downloader, "Config") as config,
         ):
-            config.return_value.ws_debt_link = "x"
+            config.return_value.ws_debit_link = "x"
             with self.assertRaisesRegex(RuntimeError, "WS_TOTP_SECRET"):
                 downloader.run(Path("/tmp/none"), "finance", "debit", date(2026, 9, 1))
         run_scrape.assert_not_called()

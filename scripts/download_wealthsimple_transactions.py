@@ -51,7 +51,7 @@ def credentials() -> tuple[str, str, str]:
 
 
 def account_link(config: Config, account: str) -> str:
-    link = config.ws_debt_link if account == "debit" else config.ws_credit_link
+    link = config.ws_debit_link if account == "debit" else config.ws_credit_link
     if not link:
         name = "WS_DEBIT_LINK" if account == "debit" else "WS_CREDIT_LINK"
         raise RuntimeError(f"{name} is missing from OpenBao")
