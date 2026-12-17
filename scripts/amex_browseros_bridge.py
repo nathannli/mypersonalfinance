@@ -347,6 +347,29 @@ async def authenticate_if_needed(
     raise RuntimeError("Timed out waiting for Amex dashboard or login page")
 
 
+ACTIVITY_WELCOME_MARKER = "welcome to the new statement activity"
+
+
+async def dismiss_activity_welcome(
+    session: BrowserOSSession, page: int, current: str
+) -> str:
+    """Dismiss the optional "Welcome to the New Statement Activity" dialog."""
+    if ACTIVITY_WELCOME_MARKER not in current.lower():
+        return current
+    try:
+        ref = ref_for_roles(current, "Explore On My Own", ("button", "link"))
+    except RuntimeError:
+        ref = ref_for_roles(current, "Close", ("button", "link"))
+    await click(session, page, ref)
+    deadline = time.monotonic() + ACTION_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        current = await snapshot(session, page)
+        if ACTIVITY_WELCOME_MARKER not in current.lower():
+            return current
+        await asyncio.sleep(0.5)
+    raise RuntimeError("Timed out waiting for Amex activity welcome dialog to close")
+
+
 async def navigate_to_activity(session: BrowserOSSession, page: int) -> str:
     statements = await navigate_to_statements(session, page)
     deadline = time.monotonic() + ACTION_TIMEOUT_SECONDS
@@ -368,7 +391,7 @@ async def navigate_to_activity(session: BrowserOSSession, page: int) -> str:
     while time.monotonic() < deadline:
         activity = await snapshot(session, page)
         if is_activity_page(activity):
-            return activity
+            return await dismiss_activity_welcome(session, page, activity)
         await asyncio.sleep(0.5)
     raise RuntimeError("Timed out waiting for Amex statement activity page")
 
@@ -502,6 +525,9 @@ async def export_csv(
             except RuntimeError:
                 await asyncio.sleep(0.5)
                 source_snapshot = await snapshot(session, page)
+                source_snapshot = await dismiss_activity_welcome(
+                    session, page, source_snapshot
+                )
         else:
             raise RuntimeError("Timed out waiting for Amex Download control")
     await click(
