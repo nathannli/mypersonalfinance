@@ -26,30 +26,7 @@ from pathlib import Path
 
 STAGES = ("download", "research", "review", "gate", "load")
 
-
-def _repo_root() -> str:
-    """Locate the mypersonalfinance checkout, or fail with a usable message."""
-
-    candidates = [
-        os.environ.get("MPF_REPO", ""),
-        os.getcwd(),
-        os.path.join(
-            os.environ.get("PERSONAL_CODE_PATH", os.path.expanduser("~/data/personal")),
-            "mypersonalfinance",
-        ),
-    ]
-    for candidate in candidates:
-        if candidate and os.path.isdir(os.path.join(candidate, "services")):
-            return candidate
-    raise SystemExit(
-        "Cannot find the mypersonalfinance checkout. Set MPF_REPO, or run from "
-        "the repo root."
-    )
-
-
-sys.path.insert(0, _repo_root())
-
-REPO = Path(_repo_root())
+REPO = Path(__file__).resolve().parents[1]
 STATEMENT_DIR = Path(
     os.environ.get("MPF_STATEMENT_FOLDER", str(Path.home() / "Downloads/amex"))
 )
@@ -209,7 +186,7 @@ def stage_research(*, refresh: bool) -> int:
         "--folder",
         str(STATEMENT_DIR),
         "--database",
-        "finance",
+        DATABASE,
     )
     if refresh:
         command.append("--refresh")
@@ -261,7 +238,8 @@ def stage_gate(*, skip_rebind: bool, always: bool) -> int:
             return 1
         # A stale gold set almost always means a refresh moved the packet hashes.
         print("\nrebinding the gold set to the current packets")
-        if run([sys.executable, "-m", "scripts.rebind_gold"]) != 0:
+        rebind = [sys.executable, "-m", "scripts.rebind_gold", "--database", DATABASE]
+        if run(rebind) != 0:
             return 1
         if not gold_state()[0]:
             print("still stale after rebinding")
@@ -270,16 +248,16 @@ def stage_gate(*, skip_rebind: bool, always: bool) -> int:
     print(
         "\nvalidating: 3 passes over every case, one fresh model call each.\n"
         "Long. If you need to detach, run:\n"
-        "  python scripts/launch_detached.py /tmp/gold-gate.log -- \\\n"
+        "  python -m scripts.launch_detached /tmp/gold-gate.log -- \\\n"
         "    uv run python -m scripts.validate_transaction_llm_gold "
-        "--database finance --enriched"
+        f"--database {DATABASE} --enriched"
     )
     return run(
         uv(
             "-m",
             "scripts.validate_transaction_llm_gold",
             "--database",
-            "finance",
+            DATABASE,
             "--enriched",
         )
     )
@@ -301,8 +279,8 @@ def stage_load(*, shadow: bool) -> int:
         print(
             "shadow mode: LLM decisions are recorded but never written.\n"
             "audit first if you want to know what write mode would commit:\n"
-            "  python scripts/shadow_audit.py\n"
-            "  TRANSACTION_LLM_MODE=write python scripts/auth_audit.py\n"
+            "  python -m scripts.shadow_audit\n"
+            "  TRANSACTION_LLM_MODE=write python -m scripts.auth_audit\n"
         )
         return run(command)
 
@@ -313,15 +291,6 @@ def stage_load(*, shadow: bool) -> int:
         return 1
     env = dict(os.environ, TRANSACTION_LLM_MODE="write")
     return run(command, env=env)
-
-
-STAGE_FUNCS = {
-    "download": stage_download,
-    "research": stage_research,
-    "review": stage_review,
-    "gate": stage_gate,
-    "load": stage_load,
-}
 
 
 # --------------------------------------------------------------------------
@@ -348,19 +317,19 @@ prompt.
 Examples:
 
   the whole thing
-    python run_pipeline.py
+    python -m scripts.run_pipeline
 
   front of the pipeline only, then stop
-    python run_pipeline.py --stages download,research
+    python -m scripts.run_pipeline --stages download,research
 
   rehearse the load without writing
-    python run_pipeline.py --stages load --shadow
+    python -m scripts.run_pipeline --stages load --shadow
 
   force the 3-pass gold validation even when the gold set is current
-    python run_pipeline.py --stages gate --always-gate
+    python -m scripts.run_pipeline --stages gate --always-gate
 
   re-research everything and accept that approvals and the gold set reset
-    python run_pipeline.py --stages research --refresh
+    python -m scripts.run_pipeline --stages research --refresh
 """,
     )
     parser.add_argument(
