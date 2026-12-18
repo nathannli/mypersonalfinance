@@ -8,7 +8,7 @@ from secrets_bao import load_bao_secrets
 # not a secret, so it stays in .env or the shell.
 CONFIG_SECRET_NAMES = (
     "POSTGRES_CONNECTION_STRING",
-    "WS_DEBT_LINK",
+    "WS_DEBIT_LINK",
     "WS_CREDIT_LINK",
     "LLM_BASE_URL",
     "LLM_API_KEY",
@@ -23,7 +23,7 @@ CONFIG_SECRET_NAMES = (
 
 class Config:
     postgres_connection_string: str | None
-    ws_debt_link: str | None
+    ws_debit_link: str | None
     ws_credit_link: str | None
     llm_base_url: str
     llm_api_key: str
@@ -43,7 +43,7 @@ class Config:
         load_dotenv(dotenv_path=dotenv_path)
         load_bao_secrets(CONFIG_SECRET_NAMES)
         self.postgres_connection_string = os.getenv("POSTGRES_CONNECTION_STRING")
-        self.ws_debt_link = os.getenv("WS_DEBIT_LINK")
+        self.ws_debit_link = os.getenv("WS_DEBIT_LINK")
         self.ws_credit_link = os.getenv("WS_CREDIT_LINK")
         self.llm_base_url = os.getenv("LLM_BASE_URL", "http://localhost:10100")
         self.llm_api_key = os.getenv("LLM_API_KEY", "")
@@ -83,5 +83,5 @@ class Config:
         self.debug = debug
         if self.debug:
             print("postgres_connection_string=<redacted>")
-            print(f"{self.ws_debt_link=}")
+            print(f"{self.ws_debit_link=}")
             print(f"{self.ws_credit_link=}")

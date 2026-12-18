@@ -29,7 +29,7 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 
 # Bao stores these under a different name than the repository uses.
 ENV_TO_BAO = {
-    "WS_DEBT_LINK": "WEALTHSIMPLE_DEBIT_LINK",
+    "WS_DEBIT_LINK": "WEALTHSIMPLE_DEBIT_LINK",
     "WS_CREDIT_LINK": "WEALTHSIMPLE_CREDIT_LINK",
     "WS_EMAIL": "WEALTHSIMPLE_EMAIL",
     "WS_PASSWORD": "WEALTHSIMPLE_PASSWORD",
@@ -43,7 +43,7 @@ BAO_TO_ENV = {bao: env for env, bao in ENV_TO_BAO.items()}
 # Every name the repository reads that Bao can supply.
 EXPECTED_NAMES = (
     "POSTGRES_CONNECTION_STRING",
-    "WS_DEBT_LINK",
+    "WS_DEBIT_LINK",
     "WS_CREDIT_LINK",
     "WS_EMAIL",
     "WS_PASSWORD",

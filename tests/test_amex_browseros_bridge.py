@@ -534,23 +534,80 @@ class TestAmexBrowserOSBridge(unittest.TestCase):
 - generic \"Please enter the verification code\"
 - textbox \"Verification code\" [ref=e3]
 - button \"Continue\" [ref=e4]"""
+        fresh_page = """[UNTRUSTED_PAGE_CONTENT origin=https://www.americanexpress.com/login]
+- generic \"Please enter the verification code\"
+- textbox \"Verification code\" [ref=e30]
+- button \"Continue\" [ref=e40]"""
         delivery = """[UNTRUSTED_PAGE_CONTENT origin=https://www.americanexpress.com/login]
 - radio \"SMS\" [ref=e1]
 - button \"Continue\" [ref=e2]"""
-        browser = FakeBrowserOS([None, None, code_page, None, None])
+        browser = FakeBrowserOS([None, None, code_page, fresh_page, None, None])
 
         asyncio.run(bridge.complete_sms_mfa(browser, 3, delivery))
 
         self.assertEqual(
-            browser.calls[3],
+            browser.calls[4],
             (
                 "act",
                 {
                     "page": 3,
                     "kind": "fill",
-                    "fields": [{"ref": "e3", "value": "123456"}],
+                    "fields": [{"ref": "e30", "value": "123456"}],
                 },
             ),
+        )
+        self.assertEqual(
+            browser.calls[5], ("act", {"page": 3, "kind": "click", "ref": "e40"})
+        )
+
+    @patch.object(bridge, "wait_for_amex_sms_code", return_value="123456")
+    def test_sms_mfa_retries_after_stale_ref_when_submitting_code(
+        self, _wait_for_code: MagicMock
+    ):
+        delivery = """[UNTRUSTED_PAGE_CONTENT origin=https://www.americanexpress.com/login]
+- radio \"SMS\" [ref=e1]
+- button \"Continue\" [ref=e2]"""
+        code_page = """[UNTRUSTED_PAGE_CONTENT origin=https://www.americanexpress.com/login]
+- textbox \"Verification code\" [ref=e3]
+- button \"Continue\" [ref=e4]"""
+        refreshed = """[UNTRUSTED_PAGE_CONTENT origin=https://www.americanexpress.com/login]
+- textbox \"Verification code\" [ref=e58]
+- button \"Continue\" [ref=e59]"""
+        retried = """[UNTRUSTED_PAGE_CONTENT origin=https://www.americanexpress.com/login]
+- textbox \"Verification code\" [ref=e70]
+- button \"Continue\" [ref=e71]"""
+        browser = ScriptedBrowserOS(
+            [
+                None,
+                None,
+                code_page,
+                refreshed,
+                RuntimeError(
+                    "BrowserOS MCP act failed: act failed: Unknown ref e58; "
+                    "take a new snapshot."
+                ),
+                retried,
+                None,
+                None,
+            ]
+        )
+
+        asyncio.run(bridge.complete_sms_mfa(browser, 3, delivery))
+
+        acts = [
+            (args.get("kind"), args.get("ref"), args.get("fields"))
+            for tool, args in browser.calls
+            if tool == "act"
+        ]
+        self.assertEqual(
+            acts,
+            [
+                ("click", "e1", None),
+                ("click", "e2", None),
+                ("fill", None, [{"ref": "e58", "value": "123456"}]),
+                ("fill", None, [{"ref": "e70", "value": "123456"}]),
+                ("click", "e71", None),
+            ],
         )
 
     def test_run_download_validates_and_returns_only_paths(self):

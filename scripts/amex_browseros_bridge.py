@@ -229,17 +229,43 @@ async def complete_sms_mfa(session: BrowserOSSession, page: int, delivery: str) 
     if code_page is None:
         raise RuntimeError("Timed out waiting for Amex verification code entry")
     code = await asyncio.to_thread(wait_for_amex_sms_code, requested_at)
-    await session.call(
-        "act",
-        {
-            "page": page,
-            "kind": "fill",
-            "fields": [
-                {"ref": first_ref_for_role(code_page, "textbox"), "value": code}
-            ],
-        },
-    )
-    await click(session, page, ref_for(code_page, "button", "Continue"))
+    await submit_sms_code(session, page, code)
+
+
+async def submit_sms_code(session: BrowserOSSession, page: int, code: str) -> None:
+    """Fill and submit the code from a fresh snapshot.
+
+    The verification page can re-render while we wait for the SMS, so refs
+    captured before the wait go stale. Refresh the snapshot each attempt.
+    """
+    deadline = time.monotonic() + ACTION_TIMEOUT_SECONDS
+    last_error: RuntimeError | None = None
+    while time.monotonic() < deadline:
+        current = await snapshot(session, page)
+        try:
+            textbox = first_ref_for_role(current, "textbox")
+            button = ref_for(current, "button", "Continue")
+        except RuntimeError as exc:
+            last_error = exc
+            await asyncio.sleep(0.5)
+            continue
+        try:
+            await session.call(
+                "act",
+                {
+                    "page": page,
+                    "kind": "fill",
+                    "fields": [{"ref": textbox, "value": code}],
+                },
+            )
+            await click(session, page, button)
+            return
+        except RuntimeError as exc:
+            if "Unknown ref" not in str(exc):
+                raise
+            last_error = exc
+            await asyncio.sleep(0.5)
+    raise RuntimeError("Timed out submitting Amex verification code") from last_error
 
 
 async def _snapshot_with_takeover_retry(session, page):
