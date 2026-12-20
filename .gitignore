@@ -27,6 +27,8 @@ graphify-out
 
 .transaction-llm-gold.json
 .transaction-llm-approval.json
+.pipeline-last-run.json
+.pipeline-last-run.json.tmp
 
 .transaction-web-research/
 .transaction-web-research-approvals.json

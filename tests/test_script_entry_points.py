@@ -12,6 +12,7 @@ COMMANDS = (
     "scripts.categorize_etransfers",
     "scripts.review_transaction_research",
     "scripts.research_transaction_merchants",
+    "scripts.pipeline_reminder",
 )
 
 

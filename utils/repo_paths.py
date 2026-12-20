@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 PRIVATE_GOLD_FILENAME = ".transaction-llm-gold.json"
 PRIVATE_APPROVAL_FILENAME = ".transaction-llm-approval.json"
+PIPELINE_LAST_RUN_FILENAME = ".pipeline-last-run.json"
 
 # Private transaction-web-enrichment artifacts (V11). Ignore rules for these
 # must exist before any of them is created.

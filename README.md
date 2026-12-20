@@ -84,6 +84,53 @@ uv run --frozen python -m scripts.categorize_etransfers --database parents_finan
   --type td_debit --filepath ~/Downloads/td-debit.csv --list
 ```
 
+## weekly pipeline reminder
+
+`scripts.pipeline_reminder` counts the days since the pipeline skills last ran
+and posts a short reminder to the Discord finance channel through the existing
+`DISCORD_ALERT_URL` webhook.
+
+```sh
+# record that a pipeline skill ran (the two pipeline skills call this first)
+uv run --frozen python -m scripts.pipeline_reminder --record
+
+# print the reminder message without posting it
+uv run --frozen python -m scripts.pipeline_reminder --dry-run
+
+# post the reminder
+uv run --frozen python -m scripts.pipeline_reminder
+```
+
+The run stamp is the git-ignored `.pipeline-last-run.json` at the repository
+root. When it is absent, or when the newest saved pipeline artifact (research
+packet, review record, gold set, approval record) was modified on a later
+calendar day than the stamp, that artifact's modification time gives the last
+activity date.
+
+The reminder runs on rpi5 as a user cron job. The crontab entry for `nathan`
+runs every Monday at 09:00 (rpi5 local time):
+
+```cron
+0 9 * * 1 cd /home/nathan/.local/share/mypersonalfinance-reminder && DISCORD_ALERT_URL=http://127.0.0.1:30007/alert /usr/bin/python3 -m scripts.pipeline_reminder >> /home/nathan/cron-logs/pipeline-reminder.log 2>&1
+```
+
+`--record` also copies the resolved state to
+`~/.local/share/mypersonalfinance-reminder/.pipeline-last-run.json` on rpi5. If
+that sync fails, the run is still recorded locally and a warning is printed.
+The rpi5 directory holds `scripts/pipeline_reminder.py`, `scripts/__init__.py`,
+`secrets_bao.py`, `utils/repo_paths.py` and `utils/__init__.py` from this
+repository. The rpi5 job posts through the local alert bot at
+`http://127.0.0.1:30007/alert`, the same route as the Postgres backup cron
+script, and does not need `python-dotenv`. After changing any of those files,
+copy them to rpi5 again:
+
+```sh
+ssh rpi5 'mkdir -p ~/.local/share/mypersonalfinance-reminder/scripts ~/.local/share/mypersonalfinance-reminder/utils'
+scp scripts/pipeline_reminder.py scripts/__init__.py rpi5:/home/nathan/.local/share/mypersonalfinance-reminder/scripts/
+scp secrets_bao.py rpi5:/home/nathan/.local/share/mypersonalfinance-reminder/
+scp utils/repo_paths.py utils/__init__.py rpi5:/home/nathan/.local/share/mypersonalfinance-reminder/utils/
+```
+
 ## tests and lint
 
 ```sh
@@ -92,7 +139,7 @@ uv run ruff check
 uv run ruff format --check
 ```
 
-1082 tests, all offline: no database, no network. CI runs the same two gates on
+1113 tests, all offline: no database, no network. CI runs the same two gates on
 Python 3.13 — `pre-commit` and the full unit suite — so a red test fails the PR.
 
 Note the discovery form. `tests/` is not a package, so
