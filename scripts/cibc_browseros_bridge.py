@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CIBC BrowserOS bridge. UI facts verified 2026-11-12; see private spec."""
+"""CIBC BrowserOS bridge. UI facts verified 2026-12-22; see private spec."""
 
 import asyncio
 import calendar
@@ -15,6 +15,7 @@ from secrets_bao import load_bao_secrets
 from scripts import browseros_common as common
 from scripts.browseros_common import (
     FastMCPBrowserOSSession,
+    NO_ACTIVE_PAGE_ERROR,
     act,
     click,
     control_named,
@@ -39,6 +40,8 @@ LOGIN_URL = "https://www.cibconline.cibc.com/ebm-resources/public/auth-gateway/m
 EXPORT_URL = "https://www.cibconline.cibc.com/ebm-resources/public/banking/cibc/client/web/index.html#/accounts/download"
 LOGIN_HOST = "secure.cibc.com"
 EXPORT_HOST = "www.cibconline.cibc.com"
+OFFER_DISMISS_BUTTON = "No thanks."
+OFFER_RETRY_SECONDS = 5
 
 
 def require_origin(current: str, *, secret: bool = False) -> str:
@@ -55,7 +58,13 @@ def require_origin(current: str, *, secret: bool = False) -> str:
 
 
 def check_page(current: str) -> None:
-    require_origin(current)
+    """Reject wrong origins and site errors; pass while a page is still loading."""
+    try:
+        require_origin(current)
+    except RuntimeError as exc:
+        if str(exc) == NO_ACTIVE_PAGE_ERROR:
+            return
+        raise
     normalized = current.lower()
     if any(
         text in normalized
@@ -95,14 +104,29 @@ def authenticated(current: str) -> bool:
     )
 
 
+def offer_dismiss_ref(current: str) -> str | None:
+    """Ref of the No thanks button on the offer page shown before sign-in."""
+    return control_named(current, OFFER_DISMISS_BUTTON, ("button",))
+
+
 async def authenticate(session, page, user: str, password: str) -> None:
     deadline = time.monotonic() + 300
     user_sent = password_sent = code_sent = False
+    offer_clicked_at: float | None = None
     while time.monotonic() < deadline:
         current = await snapshot(session, page)
         check_page(current)
         if authenticated(current):
             return
+        if offer := offer_dismiss_ref(current):
+            now = time.monotonic()
+            if (
+                offer_clicked_at is None
+                or now - offer_clicked_at >= OFFER_RETRY_SECONDS
+            ):
+                await click(session, page, offer)
+                offer_clicked_at = now
+                continue
         field = code_field(current)
         if field:
             if code_sent:

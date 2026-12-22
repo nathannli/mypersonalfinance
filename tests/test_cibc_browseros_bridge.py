@@ -44,6 +44,57 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     bridge.require_origin(page(host), secret=True)
 
+    def test_offer_page_dismissed_before_sign_in(self):
+        offer = page(
+            bridge.EXPORT_HOST,
+            '- heading "Earn a $100 Digital Costco Shop Card" [level=1]\n'
+            '- button "No thanks." [ref=e3]',
+        )
+        signed = page(bridge.EXPORT_HOST, '- button "Sign out" [ref=e4]')
+        session = Session([offer, signed])
+        asyncio.run(bridge.authenticate(session, 1, "user", "password"))
+        self.assertEqual(
+            session.calls[1],
+            ("act", {"page": 1, "kind": "click", "ref": "e3"}),
+        )
+
+    def test_offer_page_retries_after_cooldown(self):
+        offer = page(
+            bridge.EXPORT_HOST,
+            '- button "No thanks." [ref=e3]',
+        )
+        signed = page(bridge.EXPORT_HOST, '- button "Sign out" [ref=e4]')
+        session = Session([offer, offer, signed])
+        self.enterContext(patch.object(bridge, "OFFER_RETRY_SECONDS", 0))
+        asyncio.run(bridge.authenticate(session, 1, "user", "password"))
+        clicks = [
+            args
+            for name, args in session.calls
+            if name == "act" and args["kind"] == "click"
+        ]
+        self.assertEqual(
+            clicks,
+            [
+                {"page": 1, "kind": "click", "ref": "e3"},
+                {"page": 1, "kind": "click", "ref": "e3"},
+            ],
+        )
+
+    def test_transition_snapshot_without_origin_is_tolerated(self):
+        offer = page(
+            bridge.EXPORT_HOST,
+            '- button "No thanks." [ref=e3]',
+        )
+        signed = page(bridge.EXPORT_HOST, '- button "Sign out" [ref=e4]')
+        session = Session([offer, "loading", signed])
+        asyncio.run(bridge.authenticate(session, 1, "user", "password"))
+        clicks = [
+            args
+            for name, args in session.calls
+            if name == "act" and args["kind"] == "click"
+        ]
+        self.assertEqual(clicks, [{"page": 1, "kind": "click", "ref": "e3"}])
+
     def test_login_uses_canonical_keys(self):
         current = page(
             bridge.LOGIN_HOST,

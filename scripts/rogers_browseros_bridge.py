@@ -71,13 +71,16 @@ MFA_CODE_INITIAL_DELAY_SECONDS = 2
 MFA_CODE_TIMEOUT_SECONDS = 3 * 60
 
 # ---------------------------------------------------------------------------
-# VERIFIED UI FACTS, observed against the live site on 2026-11-08.
+# VERIFIED UI FACTS, observed against the live site on 2026-11-08 and updated
+# 2026-12-22.
 #
 # www.rogersbank.com/en/login is a dead error page; sign-in lives at
-# selfserve.rogersbank.com/sign-in. Its form has an "Enter username" textbox,
-# an "Enter password" textbox and a "Sign in" button that enables once both
-# are filled. A reCAPTCHA iframe is present but showed no challenge. Accepted
-# credentials open an "Identity verification" dialog whose radiogroup offers a
+# selfserve.rogersbank.com/sign-in. The form now has two steps: it first shows
+# an "Enter username" textbox and a "Continue" button that enables once the
+# username is filled. After Continue, the page shows the username, an "Enter
+# password" textbox and a "Sign in" button that enables once both are filled.
+# A reCAPTCHA iframe is present but showed no challenge. Accepted credentials
+# open an "Identity verification" dialog whose radiogroup offers a
 # masked email, a number labelled Mobile and a number labelled Home; selecting
 # a radio enables "Send code". After that, a "Verification Code" textbox and a
 # "Continue" button appear, and the page states that text codes come from
@@ -137,6 +140,17 @@ def sign_on_form(current: str) -> tuple[str, str] | None:
     return user[1], password[1]
 
 
+def username_form(current: str) -> str | None:
+    """Username ref when Rogers asks for the username before the password."""
+    user = find_control(current, (USER_FIELD,), ("textbox",))
+    password = find_control(current, (PASSWORD_FIELD,), ("textbox",))
+    if user is None or password is not None:
+        return None
+    if find_control(current, (CONTINUE_BUTTON,), ("button",)) is None:
+        return None
+    return user[1]
+
+
 def is_authenticated_page(current: str) -> bool:
     return sign_on_form(current) is None and AUTHENTICATED_MARKER in current
 
@@ -170,6 +184,27 @@ async def fill_login(
     button = find_control(current, (SIGN_IN_BUTTON,), ("button",))
     if button is None:
         raise RogersError("Rogers page changed: the sign-in button is unavailable")
+    await click(session, page, button[1])
+
+
+async def fill_username(
+    session: BrowserOSSession, page: int, current: str, user: str
+) -> None:
+    require_rogers_url(current)
+    user_ref = username_form(current)
+    if user_ref is None:
+        raise RogersError("Rogers page changed: the username form is unavailable")
+    await act(
+        session,
+        page,
+        "fill",
+        fields=[{"ref": user_ref, "value": user}],
+        sensitive=True,
+    )
+    current = await snapshot(session, page)
+    button = find_control(current, (CONTINUE_BUTTON,), ("button",))
+    if button is None:
+        raise RogersError("Rogers page changed: the Continue button is unavailable")
     await click(session, page, button[1])
 
 
@@ -247,6 +282,7 @@ async def authenticate(
 ) -> str:
     """Sign in when needed and return the authenticated page snapshot."""
     deadline = time.monotonic() + timeout
+    username_sent_at: float | None = None
     credentials_sent_at: float | None = None
     verification_seen = False
     while time.monotonic() < deadline:
@@ -275,6 +311,13 @@ async def authenticate(
                 and time.monotonic() - credentials_sent_at
                 > LOGIN_REJECTED_AFTER_SECONDS
             ):
+                raise RogersError("Rogers rejected the login credentials")
+        elif username_form(current) is not None:
+            if username_sent_at is None:
+                await fill_username(session, page, current, user)
+                username_sent_at = time.monotonic()
+                continue
+            if time.monotonic() - username_sent_at > LOGIN_REJECTED_AFTER_SECONDS:
                 raise RogersError("Rogers rejected the login credentials")
         await asyncio.sleep(poll_seconds)
     raise InteractiveChallengeError(
