@@ -100,6 +100,71 @@ class TestRogersBrowserOSBridge(unittest.TestCase):
             self.assertEqual(download_timeouts, [180])
             self.assertIn(("tabs", {"action": "close", "page": 11}), browser.calls)
 
+    def test_rogers_two_step_sign_in_fills_username_then_password(self):
+        username_step = page(
+            bridge.LOGIN_URL,
+            '- textbox "Enter username" [ref=e2]\n'
+            '- button "Continue" [disabled] [ref=e6]',
+        )
+        username_filled = page(
+            bridge.LOGIN_URL,
+            '- textbox "Enter username" [ref=e2]: "user"\n- button "Continue" [ref=e6]',
+        )
+        password_step = page(
+            bridge.LOGIN_URL,
+            '- textbox "Enter username" [ref=e2]: "user"\n'
+            '- textbox "Enter password" [ref=e20]\n'
+            '- button "Sign in" [ref=e7]',
+        )
+        password_filled = page(
+            bridge.LOGIN_URL,
+            '- textbox "Enter username" [ref=e2]: "user"\n'
+            '- textbox "Enter password" [ref=e20]: "••••"\n'
+            '- button "Sign in" [ref=e7]',
+        )
+        authed = page(
+            "https://selfserve.rogersbank.com/home",
+            '- button "Sign Out" [ref=e5]',
+        )
+        browser = ScriptedRogersBrowserOS(
+            [username_step, username_filled, password_step, password_filled, authed]
+        )
+        result = asyncio.run(bridge.authenticate(browser, 11, "user", "secret"))
+        self.assertIn("Sign Out", result)
+        acts = [arguments for name, arguments in browser.calls if name == "act"]
+        fills = [a for a in acts if a["kind"] == "fill"]
+        clicks = [a for a in acts if a["kind"] == "click"]
+        self.assertEqual(len(fills), 3)
+        self.assertTrue(all(fill["sensitive"] is True for fill in fills))
+        self.assertEqual(
+            [fill["fields"] for fill in fills],
+            [
+                [{"ref": "e2", "value": "user"}],
+                [{"ref": "e2", "value": "user"}],
+                [{"ref": "e20", "value": "secret"}],
+            ],
+        )
+        self.assertEqual([click["ref"] for click in clicks], ["e6", "e7"])
+
+    def test_rogers_username_step_that_never_advances_is_rejected(self):
+        username_step = page(
+            bridge.LOGIN_URL,
+            '- textbox "Enter username" [ref=e2]\n'
+            '- button "Continue" [disabled] [ref=e6]',
+        )
+        username_filled = page(
+            bridge.LOGIN_URL,
+            '- textbox "Enter username" [ref=e2]: "user"\n- button "Continue" [ref=e6]',
+        )
+        browser = ScriptedRogersBrowserOS(
+            [username_step, username_filled, username_filled]
+        )
+        with (
+            patch.object(bridge, "LOGIN_REJECTED_AFTER_SECONDS", -1),
+            self.assertRaisesRegex(bridge.RogersError, "rejected"),
+        ):
+            asyncio.run(bridge.authenticate(browser, 11, "user", "secret"))
+
     def test_rogers_verification_without_a_usable_number_clicks_nothing(self):
         chooser = page(
             "https://selfserve.rogersbank.com/",
