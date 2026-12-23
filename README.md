@@ -147,7 +147,7 @@ Note the discovery form. `tests/` is not a package, so
 
 ## testing against a copy of prod
 
-`scripts/local_test_db.py` runs a disposable Postgres 18 container on port 5433
+`scripts/local_test_db.py` runs a disposable Postgres 19 container on port 5433
 and copies both prod databases into it. It reads prod only: `pg_dump` and
 `SELECT count(*)`. It then checks every table's row count against prod.
 

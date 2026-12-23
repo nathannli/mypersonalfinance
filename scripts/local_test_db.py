@@ -1,6 +1,6 @@
 """Disposable local Postgres holding a copy of prod `finance` and `parents_finance`.
 
-`up` starts a `postgres:18` container (prod runs 18), streams `pg_dump` of both
+`up` starts a `postgres:19` container (prod runs 19), streams `pg_dump` of both
 prod databases straight into `pg_restore` inside it (no dump file on disk),
 then checks per-table row counts against prod. When the container already
 exists, `up` starts it again with the saved copy, so a test session resumes
@@ -35,7 +35,7 @@ from secrets_bao import fetch_bao_secrets
 from utils.repo_paths import repo_root
 
 CONTAINER = "mpf-test-pg"
-IMAGE = "postgres:18"
+IMAGE = "postgres:19"
 LOCAL_PORT = 5433
 LOCAL_URI = f"postgresql://postgres:postgres@127.0.0.1:{LOCAL_PORT}"
 DATABASES = ("finance", "parents_finance")
