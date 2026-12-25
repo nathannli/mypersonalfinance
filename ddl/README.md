@@ -120,6 +120,10 @@ Both databases have the same six tables and columns: `expense_type` →
 `merchant_subcategory`. `db/finance_base.py` serves both; a database subclass
 supplies only its taxonomy rows, merchant rules and policies.
 
+`expenses.adjusted_cost` is the amount set by hand in `myfinanceweb`. Empty means
+not edited. Never overwrite `cost`: the loader uses it to recognize loaded
+transactions. Reports use `COALESCE(adjusted_cost, cost)`.
+
 `finance` alone also has `registered_contributions`, `contribution_room` and the
 view `contribution_status`, for TFSA and RRSP room tracking. Their rows are
 personal, so the tracked files create them empty.

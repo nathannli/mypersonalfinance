@@ -12,3 +12,4 @@ CREATE TABLE IF NOT EXISTS expenses (
 );
 
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS comments TEXT;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS adjusted_cost numeric(10,2);
