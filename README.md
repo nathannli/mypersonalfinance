@@ -359,6 +359,8 @@ It exports the last 12 months of activity for every open and closed TFSA and
 RRSP account, then compares the deposits with the contribution total Wealthsimple
 shows for each plan. It saves `ws-contributions-<today>.csv` only when both match
 to the cent, and prints the loader command. It never connects to PostgreSQL.
+Deposits outside the dates of Wealthsimple's total, such as last year's TFSA
+deposits in January, are kept but not checked, and a warning counts them.
 
 Load the file into `finance`, then read the room left per plan and tax year:
 
@@ -370,6 +372,7 @@ uv run --frozen python -m scripts.load_registered_contributions \
 Loading a file twice adds nothing. If the database holds a contribution that the
 file lacks, the loader lists it by id and stops. Either the file is older than the
 last load, or a deposit bounced or changed and the listed row must be deleted.
+This check starts at the file's first contribution, so it misses an older bad row.
 
 Once a year, enter the room that CRA My Account shows:
 

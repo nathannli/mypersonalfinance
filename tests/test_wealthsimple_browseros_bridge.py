@@ -554,6 +554,22 @@ class TestRunContributionsExport(unittest.TestCase):
 
         self.assertEqual(fake.fills()[0], {"ref": "e6", "value": "me@example.com"})
 
+    def test_account_page_without_url_yet_is_retried(self):
+        class SlowAccountPage(FakeWealthsimple):
+            blank = 1
+
+            async def call(self, tool_name, arguments, *, timeout=None):
+                reply = await super().call(tool_name, arguments, timeout=timeout)
+                if tool_name == "snapshot" and "/account-details/" in self.url:
+                    if self.blank:
+                        self.blank = 0
+                        return "loading"
+                return reply
+
+        _, totals = self.run_export(SlowAccountPage(self.export))
+
+        self.assertEqual(set(totals), {"TFSA", "RRSP"})
+
     def test_missing_tile_closes_tab(self):
         fake = FakeWealthsimple(self.export, tiles=("TFSA",))
 

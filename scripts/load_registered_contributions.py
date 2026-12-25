@@ -21,7 +21,7 @@ def load(conn: psycopg.Connection, rows: list[Contribution]) -> None:
         (min(row.date for row in rows),),
     ).fetchall()
     # shortcut: a wrong row dated before the file's first contribution is
-    # missed; compare whole tax years if that ever happens.
+    # missed; compare from the export's start date if that ever happens.
     gone = [row for row in stored if tuple(row[1:]) not in in_file]
     if gone:
         listed = "\n".join(f"  id {row[0]}: {row[1]} {row[2]} {row[4]}" for row in gone)

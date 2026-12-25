@@ -502,7 +502,7 @@ async def read_displayed_total(
     current = await wait_until(
         session,
         page,
-        lambda c: page_url(c) == target and button_ref(c, "View account details"),
+        lambda c: f"origin={target}" in c and button_ref(c, "View account details"),
         f"{plan} account page",
     )
     await click(session, page, button_ref(current, "View account details"))
