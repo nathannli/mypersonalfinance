@@ -346,6 +346,28 @@ Troubleshooting:
 - `page changed`: Wealthsimple changed the login or activity page; update the
   bridge in `scripts/wealthsimple_browseros_bridge.py` before retrying.
 
+### registered contributions
+
+Download TFSA and RRSP contributions, using the same login:
+
+```sh
+uv run --frozen python -m scripts.download_wealthsimple_contributions \
+  --output-dir ~/Downloads/wealthsimple
+```
+
+It exports the last 12 months of activity for every open and closed TFSA and
+RRSP account, then compares the deposits with the contribution total Wealthsimple
+shows for each plan. It saves `ws-contributions-<today>.csv` only when both match
+to the cent, and prints the loader command. It never connects to PostgreSQL.
+
+- `do not match`: a deposit may still be pending, or may have bounced. Try again
+  in a few days, then compare the export with Wealthsimple by hand.
+- `Unknown ... money movement`: a new kind of deposit, such as a transfer from
+  another institution. Decide whether it counts, then update
+  `services/registered_contributions.py`.
+- `outside its download directory`: `BROWSEROS_DOWNLOAD_DIR` does not match the
+  browser's download folder.
+
 
 ## bank downloader safety
 

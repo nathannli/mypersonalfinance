@@ -13,6 +13,7 @@ COMMANDS = (
     "scripts.review_transaction_research",
     "scripts.research_transaction_merchants",
     "scripts.pipeline_reminder",
+    "scripts.download_wealthsimple_contributions",
 )
 
 

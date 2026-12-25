@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -388,6 +389,179 @@ class TestRunScrape(unittest.TestCase):
             )
 
         self.assertIn(("tabs", {"action": "close", "page": 7}), fake.calls)
+
+
+class TestDisplayedTotal(unittest.TestCase):
+    def tile(self, name):
+        return page("https://my.wealthsimple.com/app/x", f'- button "{name}" [ref=e1]')
+
+    def test_reads_amount_and_window(self):
+        for window, start, end in (
+            ("Jan. 1, 2026 – Dec. 31, 2026", date(2026, 1, 1), date(2026, 12, 31)),
+            ("Mar. 3, 2026 – Mar. 1, 2027", date(2026, 3, 3), date(2027, 3, 1)),
+        ):
+            with self.subTest(window=window):
+                current = self.tile(f"TFSA contributions $1,234.56 CAD {window}")
+
+                self.assertEqual(
+                    bridge.displayed_total(current, "TFSA"),
+                    (Decimal("1234.56"), start, end),
+                )
+
+    def test_missing_button_names_the_plan(self):
+        with self.assertRaisesRegex(RuntimeError, "TFSA contributions"):
+            bridge.displayed_total(self.tile("RRSP contributions"), "TFSA")
+
+
+class FakeWealthsimple(ScriptedBrowserOS):
+    """A logged-in site whose page follows navigation and clicks."""
+
+    BOXES = (
+        ("e30", "TFSA"),
+        ("e31", "FHSA"),
+        ("e40", "Old TFSA · TFSA Closed Archived"),
+        ("e41", "Hot · Chequing"),
+    )
+
+    def __init__(self, export, *, tiles=("TFSA", "RRSP")):
+        super().__init__([ACTIVITY])
+        self.export = export
+        self.tiles = tiles
+        self.url = ""
+        self.clicked = set()
+
+    def checked(self):
+        return [
+            args["ref"]
+            for name, args in self.calls
+            if name == "act" and args["kind"] == "check"
+        ]
+
+    def body(self):
+        if self.url.endswith("/app/home"):
+            link = "https://my.wealthsimple.com/app/account-details"
+            body = f'- link "TFSA $1.00" [ref=e2] [url="{link}/tfsa-abc"]\n'
+            if "e3" in self.clicked:
+                return body + f'- link "RRSP $1.00" [ref=e4] [url="{link}/rrsp-abc"]'
+            return body + '- button "RRSP 2 accounts" [collapsed] [ref=e3]'
+        if "/account-details/" in self.url:
+            plan = self.url.split("/")[-1][:4].upper()
+            body = '- button "View account details" [ref=e5]'
+            if "e5" in self.clicked and plan in self.tiles:
+                body += (
+                    f'\n- button "{plan} contributions $150.00 CAD '
+                    'Jan. 1, 2026 – Dec. 31, 2026" [ref=e6]'
+                )
+            return body
+        if "e13" in self.clicked:
+            boxes = self.BOXES if "e14" in self.clicked else self.BOXES[:2]
+            state = "" if self.checked() else " [disabled]"
+            return "\n".join(
+                [f'- checkbox "{name}" [ref={ref}]' for ref, name in boxes]
+                + ['- button "Closed / Archived (2)" [ref=e14]']
+                + [f'- button "Download CSV"{state} [ref=e15]']
+            )
+        if "e10" not in self.clicked:
+            return '- button "Download activities" [ref=e10]'
+        body = '- combobox "Select period" [ref=e11]: "Select period Last 3 months"\n'
+        if "e11" in self.clicked and "e12" not in self.clicked:
+            body += '  - option "Last 12 months" [ref=e12]\n'
+        return body + '- button "Next" [ref=e13]'
+
+    async def call(self, tool_name, arguments, *, timeout=None):
+        self.calls.append((tool_name, arguments))
+        if tool_name == "tabs":
+            self.url = arguments.get("url", self.url)
+            return "opened page 7"
+        if tool_name == "navigate":
+            self.url = arguments["url"]
+            self.clicked = {"e3"} & self.clicked
+        if tool_name == "act" and arguments["kind"] == "click":
+            self.clicked.add(arguments["ref"])
+        if tool_name == "snapshot":
+            return page(self.url, self.body())
+        if tool_name == "download":
+            return {"path": str(self.export)}
+        return "ok"
+
+
+@patch.object(bridge.asyncio, "sleep", AsyncMock())
+class TestRunContributionsExport(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.export = Path(directory.name) / "activities-export.csv"
+        self.export.write_text("raw", encoding="utf-8")
+        for patcher in (
+            patch.dict(os.environ, {"BROWSEROS_DOWNLOAD_DIR": directory.name}),
+            patch.object(bridge, "ACTION_TIMEOUT_SECONDS", 0.05),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_export(self, fake):
+        saved, totals = asyncio.run(
+            bridge.run_contributions_export(
+                "me@example.com", "pw", "GEZDGNBV", session_factory=lambda _: fake
+            )
+        )
+        self.addCleanup(saved.parent.rmdir)
+        self.addCleanup(saved.unlink)
+        return saved, totals
+
+    def test_returns_export_and_both_totals(self):
+        fake = FakeWealthsimple(self.export)
+
+        saved, totals = self.run_export(fake)
+
+        self.assertEqual(saved.read_text(encoding="utf-8"), "raw")
+        self.assertFalse(self.export.exists())
+        self.assertEqual(set(totals), {"TFSA", "RRSP"})
+        self.assertIn("e12", fake.clicks())
+
+    def test_checks_open_and_closed_registered_accounts_only(self):
+        fake = FakeWealthsimple(self.export)
+
+        self.run_export(fake)
+
+        self.assertEqual(fake.checked(), ["e30", "e40"])
+
+    def test_expands_collapsed_plan(self):
+        fake = FakeWealthsimple(self.export)
+
+        self.run_export(fake)
+
+        visited = [args["url"] for name, args in fake.calls if name == "navigate"]
+        self.assertIn("e3", fake.clicks())
+        self.assertTrue(any(url.endswith("/rrsp-abc") for url in visited))
+
+    def test_expired_session_logs_in_after_the_late_redirect(self):
+        class ExpiredSession(FakeWealthsimple):
+            early = [page("https://my.wealthsimple.com/app/activity", ""), LOGIN]
+
+            async def call(self, tool_name, arguments, *, timeout=None):
+                reply = await super().call(tool_name, arguments, timeout=timeout)
+                if tool_name == "snapshot" and "e11" not in self.clicked:
+                    if self.url.endswith("/app/activity") and self.early:
+                        return self.early.pop(0) if len(self.early) > 1 else LOGIN
+                if arguments.get("ref") == "e11":
+                    self.early = []
+                return reply
+
+        fake = ExpiredSession(self.export)
+
+        self.run_export(fake)
+
+        self.assertEqual(fake.fills()[0], {"ref": "e6", "value": "me@example.com"})
+
+    def test_missing_tile_closes_tab(self):
+        fake = FakeWealthsimple(self.export, tiles=("TFSA",))
+
+        with self.assertRaisesRegex(RuntimeError, "RRSP contributions"):
+            self.run_export(fake)
+
+        self.assertIn(("tabs", {"action": "close", "page": 7}), fake.calls)
+        self.assertNotIn("download", [name for name, _ in fake.calls])
 
 
 class TestReadRowsCompatibility(unittest.TestCase):
