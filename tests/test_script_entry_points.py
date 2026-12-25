@@ -14,6 +14,7 @@ COMMANDS = (
     "scripts.research_transaction_merchants",
     "scripts.pipeline_reminder",
     "scripts.download_wealthsimple_contributions",
+    "scripts.load_registered_contributions",
 )
 
 

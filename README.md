@@ -360,6 +360,28 @@ RRSP account, then compares the deposits with the contribution total Wealthsimpl
 shows for each plan. It saves `ws-contributions-<today>.csv` only when both match
 to the cent, and prints the loader command. It never connects to PostgreSQL.
 
+Load the file into `finance`, then read the room left per plan and tax year:
+
+```sh
+uv run --frozen python -m scripts.load_registered_contributions \
+  --filepath ~/Downloads/wealthsimple/ws-contributions-2030-01-31.csv
+```
+
+Loading a file twice adds nothing. If the database holds a contribution that the
+file lacks, the loader lists it by id and stops. Either the file is older than the
+last load, or a deposit bounced or changed and the listed row must be deleted.
+
+Once a year, enter the room that CRA My Account shows:
+
+```sql
+INSERT INTO contribution_room (plan, tax_year, room)
+VALUES ('TFSA', 2030, 1000.00), ('RRSP', 2030, 2000.00)
+ON CONFLICT (plan, tax_year) DO UPDATE SET room = EXCLUDED.room;
+```
+
+`contribution_status` shows room, contributed and remaining. TFSA withdrawals are
+not subtracted, because they restore room only in the next year's CRA figure.
+
 - `do not match`: a deposit may still be pending, or may have bounced. Try again
   in a few days, then compare the export with Wealthsimple by hand.
 - `Unknown ... money movement`: a new kind of deposit, such as a transfer from
