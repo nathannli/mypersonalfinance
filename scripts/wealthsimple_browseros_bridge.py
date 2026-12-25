@@ -5,34 +5,47 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import re
 import struct
 import time
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from scripts import browseros_common as common
+from scripts.browser_common import move_download
 from scripts.browseros_common import (
     BrowserOSSession,
     BrowserOSSessionFactory,
     FastMCPBrowserOSSession,
+    act,
     browseros_mcp_url,
     button_ref,
     click,
+    control_named,
+    controls,
+    download_path,
+    find_control,
     page_from_response,
     page_url,
     refs_for_role,
     response_text,
     snapshot,
+    task_tab,
+    wait_for,
 )
+from services.registered_contributions import PLANS, DisplayedTotal
 
 BASE_URL = "https://my.wealthsimple.com"
 WEALTHSIMPLE_HOST = "wealthsimple.com"
 LOGIN_TIMEOUT_SECONDS = 5 * 60
 ACTION_TIMEOUT_SECONDS = 30
+DOWNLOAD_TIMEOUT_SECONDS = 180
 TOTP_STEP_SECONDS = 30
 TOTP_MIN_REMAINING_SECONDS = 3
 MAX_TOTP_ATTEMPTS = 2
@@ -92,6 +105,9 @@ return (() => {
   return JSON.stringify({rows: rows, loadMore: loadMore});
 })()
 """
+
+
+logger = logging.getLogger("wealthsimple_browseros_bridge")
 
 
 class InteractiveChallengeError(RuntimeError):
@@ -415,6 +431,181 @@ async def run_scrape(
             except RuntimeError:
                 pass
     return transactions(rows, since)
+
+
+def tile_date(text: str) -> date:
+    """`Jan. 1, 2026`, `May 1, 2026` or `Sept. 1, 2026`."""
+    month, rest = text.split(maxsplit=1)
+    return datetime.strptime(f"{month[:3]} {rest}", "%b %d, %Y").date()
+
+
+def displayed_total(current: str, plan: str) -> DisplayedTotal:
+    pattern = rf"{plan} contributions \$([\d,]+\.\d\d) CAD (.+?) – (.+)"
+    for _, name, _ in controls(current, ("button",)):
+        if match := re.fullmatch(pattern, name.strip()):
+            amount, start, end = match.groups()
+            return DisplayedTotal(
+                Decimal(amount.replace(",", "")), tile_date(start), tile_date(end)
+            )
+    raise RuntimeError(f"Wealthsimple shows no {plan} contributions total")
+
+
+def account_link(current: str, plan: str) -> str | None:
+    match = re.search(
+        rf'\[url="({re.escape(BASE_URL)}/app/account-details/{plan.lower()}-[\w-]+)"',
+        current,
+    )
+    return match.group(1) if match else None
+
+
+async def wait_until(
+    session: BrowserOSSession,
+    page: int,
+    predicate: Callable[[str], object],
+    description: str,
+) -> str:
+    return await wait_for(
+        session,
+        page,
+        lambda current: bool(predicate(current)),
+        description,
+        bank="Wealthsimple",
+        timeout=ACTION_TIMEOUT_SECONDS,
+    )
+
+
+async def read_displayed_total(
+    session: BrowserOSSession, page: int, plan: str
+) -> DisplayedTotal:
+    """Any one account works: the total covers every account of the plan."""
+    await session.call("navigate", {"page": page, "url": account_url("app/home")})
+
+    def collapsed(current: str) -> str | None:
+        for _, name, ref in controls(current, ("button",)):
+            if name.startswith(f"{plan} "):
+                return ref
+        return None
+
+    current = await wait_until(
+        session,
+        page,
+        lambda c: account_link(c, plan) or collapsed(c),
+        f"{plan} account on the home page",
+    )
+    if account_link(current, plan) is None:
+        await click(session, page, collapsed(current))
+        current = await wait_until(
+            session, page, lambda c: account_link(c, plan), f"{plan} account link"
+        )
+    target = account_link(current, plan)
+    await session.call("navigate", {"page": page, "url": target})
+    current = await wait_until(
+        session,
+        page,
+        lambda c: f"origin={target}" in c and button_ref(c, "View account details"),
+        f"{plan} account page",
+    )
+    await click(session, page, button_ref(current, "View account details"))
+    current = await wait_until(
+        session,
+        page,
+        lambda c: find_control(c, (f"{plan} contributions $",), ("button",)),
+        f"{plan} contributions total",
+    )
+    return displayed_total(current, plan)
+
+
+def registered_boxes(current: str) -> list[str]:
+    return [
+        ref
+        for _, name, ref in controls(current, ("checkbox",))
+        if re.search(rf"\b({'|'.join(PLANS)})\b", name)
+    ]
+
+
+async def export_activities(
+    session: BrowserOSSession, page: int, workdir: Path
+) -> Path:
+    await session.call("navigate", {"page": page, "url": account_url("app/activity")})
+
+    async def click_button(name: str) -> None:
+        current = await wait_until(
+            session, page, lambda c: button_ref(c, name), f"{name} button"
+        )
+        await click(session, page, button_ref(current, name))
+
+    await click_button("Download activities")
+    for name, role in (("Select period", "combobox"), ("Last 12 months", "option")):
+        current = await wait_until(
+            session, page, lambda c: control_named(c, name, (role,)), name
+        )
+        await click(session, page, control_named(current, name, (role,)))
+    await click_button("Next")
+    current = await wait_until(
+        session,
+        page,
+        lambda c: control_named(c, "Download CSV", ("button",)),
+        "export account list",
+    )
+    closed = find_control(current, ("Closed / Archived",), ("button",))
+    if closed:
+        await click(session, page, closed[1])
+        current = await wait_until(
+            session,
+            page,
+            lambda c: find_control(c, ("Closed Archived",), ("checkbox",)),
+            "closed account list",
+        )
+    # Names repeat across closed accounts, so take each box by position.
+    for index in range(len(registered_boxes(current))):
+        refs = registered_boxes(await snapshot(session, page))
+        await act(session, page, "check", ref=refs[index])
+    current = await wait_until(
+        session, page, lambda c: button_ref(c, "Download CSV"), "Download CSV button"
+    )
+    downloaded = download_path(
+        await session.call(
+            "download",
+            {"page": page, "ref": button_ref(current, "Download CSV")},
+            timeout=DOWNLOAD_TIMEOUT_SECONDS,
+        )
+    )
+    return move_download(downloaded, workdir)
+
+
+async def run_contributions_export(
+    email: str,
+    password: str,
+    totp_secret: str,
+    *,
+    session_factory: BrowserOSSessionFactory = FastMCPBrowserOSSession,
+) -> tuple[Path, dict[str, DisplayedTotal]]:
+    """Export registered activity; the caller owns the file and its folder."""
+    target = account_url("app/activity")
+    # No sign-out names: like run_scrape, this keeps the browser logged in.
+    async with task_tab(
+        session_factory,
+        target,
+        bank="Wealthsimple",
+        log=logger,
+        workdir_prefix="wealthsimple-",
+        origin_check=require_wealthsimple_url,
+        sign_out_names=(),
+        sign_out_roles=(),
+    ) as (session, page, workdir):
+        # An expired session shows the activity URL briefly before the login page,
+        # so wait for real content before authenticate trusts the URL.
+        await wait_until(
+            session,
+            page,
+            lambda c: button_ref(c, "Download activities") or button_ref(c, "Log in"),
+            "activity or login page",
+        )
+        await authenticate(session, page, target, email, password, totp_secret)
+        totals = {
+            plan: await read_displayed_total(session, page, plan) for plan in PLANS
+        }
+        return await export_activities(session, page, workdir), totals
 
 
 def write_csv(rows: list[dict[str, str]], destination: Path) -> Path:

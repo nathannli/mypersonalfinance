@@ -271,7 +271,11 @@ class TrackedDdlHasNoMerchantRows(unittest.TestCase):
         # A new tracked table has to be classified. An unclassified one would
         # slip past the rule above, which only knows the four merchant tables
         # by name.
-        known = set(MERCHANT_TABLES) | set(TAXONOMY_TABLES) | {"expenses"}
+        known = (
+            set(MERCHANT_TABLES)
+            | set(TAXONOMY_TABLES)
+            | {"expenses", "registered_contributions", "contribution_room"}
+        )
         for path in self.files:
             text = path.read_text(encoding="utf-8")
             for match in CREATE_TABLE_RE.finditer(text):
