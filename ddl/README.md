@@ -13,7 +13,7 @@ errors.
 | | |
 | --- | --- |
 | `ddl/common/` | database creation only |
-| `ddl/finance/`, `ddl/parents_finance/` | tracked schema plus taxonomy rows (same six tables in both) |
+| `ddl/finance/`, `ddl/parents_finance/` | tracked schema plus taxonomy rows (same six tables in both, plus the contribution relations in `finance`) |
 | `ddl/seed/` | **gitignored** merchant rows, generated from live |
 
 The split is not cosmetic. This repository is public, and a merchant row is a
@@ -36,6 +36,8 @@ ddl/common/databases.sql
 
 ddl/finance/            categories → expense_type → subcategories → expenses
                         → merchant_name_auto_match → substring_auto_match
+                        → registered_contributions → contribution_room
+                        → contribution_status
 ddl/seed/finance.*.sql
 
 ddl/parents_finance/    expense_type → categories → subcategories → expenses
@@ -64,6 +66,9 @@ psql -d finance -f ddl/finance/subcategories.sql
 psql -d finance -f ddl/finance/expenses.sql
 psql -d finance -f ddl/finance/merchant_name_auto_match.sql
 psql -d finance -f ddl/finance/substring_auto_match.sql
+psql -d finance -f ddl/finance/registered_contributions.sql
+psql -d finance -f ddl/finance/contribution_room.sql
+psql -d finance -f ddl/finance/contribution_status.sql
 psql -d finance -f ddl/seed/finance.merchant_name_auto_match.sql
 psql -d finance -f ddl/seed/finance.substring_auto_match.sql
 ```
@@ -115,6 +120,10 @@ Both databases have the same six tables and columns: `expense_type` →
 `merchant_subcategory`. `db/finance_base.py` serves both; a database subclass
 supplies only its taxonomy rows, merchant rules and policies.
 
+`finance` alone also has `registered_contributions`, `contribution_room` and the
+view `contribution_status`, for TFSA and RRSP room tracking. Their rows are
+personal, so the tracked files create them empty.
+
 `parents_finance` holds 28 subcategory names under 10 top-level categories:
 20 inherited ids with clearer names, eight new names at ids 25-32, and two
 removed ids (15 and 20). The grouping is in
@@ -150,7 +159,8 @@ never runs in CI. Run it before and after editing anything in `ddl/`.
 `scripts/rebuild_ddl_scratch.py` proves the rebuild recipe above still works.
 It builds both databases into scratch databases with distinct names, applies
 the tracked tree plus the generated seed, and asserts parity with live:
-column-for-column across all 11 tables, id sequences including the 6 and 16
+column-for-column across all 12 shared-shape tables and the three `finance`-only
+relations, id sequences including the 6 and 16
 gaps, `expenses` empty, `parents_finance.expenses.comments` present, every
 seeded sequence past its max id, the whole tree re-applied with 0 rows inserted
 and 0 errors, and every live `parents_finance` expense replayed into the scratch

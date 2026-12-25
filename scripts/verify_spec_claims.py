@@ -33,6 +33,7 @@ import subprocess
 import psycopg
 
 from config import Config
+from scripts.rebuild_ddl_scratch import FINANCE_ONLY
 from services.deterministic_categorization import find_reference_choice
 
 CONF = Config(debug=False)
@@ -586,7 +587,8 @@ def parents() -> None:
         f"got {unresolved}",
     )
 
-    # The convergence claim: both databases are the same six-table shape.
+    # The convergence claim: both databases are the same six-table shape,
+    # apart from the contribution relations only `finance` has.
     finance_tables = sorted(
         r[0]
         for r in q(
@@ -594,6 +596,7 @@ def parents() -> None:
             "select table_name from information_schema.tables "
             "where table_schema='public' order by 1",
         )
+        if r[0] not in FINANCE_ONLY
     )
     parents_tables = sorted(
         r[0]

@@ -53,6 +53,15 @@ FINANCE_FILES = (
     "expenses.sql",
     "merchant_name_auto_match.sql",
     "substring_auto_match.sql",
+    "registered_contributions.sql",
+    "contribution_room.sql",
+    "contribution_status.sql",
+)
+# Relations only `finance` has. No seeded ids, so the id checks skip them.
+FINANCE_ONLY = (
+    "registered_contributions",
+    "contribution_room",
+    "contribution_status",
 )
 PARENTS_TABLES = (
     "expense_type",
@@ -289,6 +298,28 @@ def check_parity(
             failures.append(f"[{database}] V15: {why}")
 
 
+def check_finance_only(
+    live: psycopg.Connection, scratch: psycopg.Connection, failures: list[str]
+) -> None:
+    """The contribution relations match live and hold no tracked rows."""
+    live_cols = column_shapes(live, FINANCE_ONLY)
+    scratch_cols = column_shapes(scratch, FINANCE_ONLY)
+    counts = row_counts(scratch, FINANCE_ONLY)
+    before = len(failures)
+    for name in FINANCE_ONLY:
+        if live_cols[name] != scratch_cols[name]:
+            failures.append(
+                f"[finance] V-columns {name}: "
+                f"{first_diff(live_cols[name], scratch_cols[name])}"
+            )
+        if counts[name]:
+            failures.append(
+                f"[finance] {name}: scratch holds {counts[name]} rows, expected 0"
+            )
+    if len(failures) == before:
+        print(f"  finance only: {len(FINANCE_ONLY)} relations match live, 0 rows")
+
+
 def check_reapply(
     database: str,
     scratch: psycopg.Connection,
@@ -349,6 +380,8 @@ def main(argv: list[str] | None = None) -> int:
                 apply_tree(scratch, files)
                 print(f"built {name}: {len(files)} files applied")
                 check_parity(database, live, scratch, failures)
+                if database == "finance":
+                    check_finance_only(live, scratch, failures)
                 check_reapply(database, scratch, files, failures)
             finally:
                 live.close()
