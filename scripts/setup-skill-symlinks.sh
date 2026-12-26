@@ -15,16 +15,29 @@ if [[ ! -d "$source_dir" ]]; then
 fi
 
 status=0
-for destination in "${destinations[@]}"; do
-    mkdir -p -- "$(dirname -- "$destination")"
-    if [[ -L "$destination" && "$(readlink "$destination")" == "$source_dir" ]]; then
-        continue
+link() {
+    local source=$1 destination=$2
+    if [[ -L "$destination" && "$(readlink "$destination")" == "$source" ]]; then
+        return
     fi
     if [[ -e "$destination" || -L "$destination" ]]; then
         printf 'Refusing to replace %s\n' "$destination" >&2
         status=1
-    elif ! ln -s -n -- "$source_dir" "$destination"; then
+    elif ! ln -s -n -- "$source" "$destination"; then
         status=1
+    fi
+}
+
+for destination in "${destinations[@]}"; do
+    mkdir -p -- "$(dirname -- "$destination")"
+    if [[ -d "$destination" && ! -L "$destination" ]]; then
+        # Other tools' skills live here, so add ours beside them. Rerun after
+        # adding a skill to the source directory.
+        for skill in "$source_dir"/*/; do
+            link "${skill%/}" "$destination/$(basename -- "$skill")"
+        done
+    else
+        link "$source_dir" "$destination"
     fi
 done
 exit "$status"
