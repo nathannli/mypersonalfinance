@@ -13,7 +13,7 @@ errors.
 | | |
 | --- | --- |
 | `ddl/common/` | database creation only |
-| `ddl/finance/`, `ddl/parents_finance/` | tracked schema plus taxonomy rows (same six tables in both, plus the contribution relations in `finance`) |
+| `ddl/finance/`, `ddl/parents_finance/` | tracked schema plus taxonomy rows (same seven tables in both, plus the contribution relations in `finance`) |
 | `ddl/seed/` | **gitignored** merchant rows, generated from live |
 
 The split is not cosmetic. This repository is public, and a merchant row is a
@@ -35,13 +35,13 @@ Order matters in two places, because of foreign keys.
 ddl/common/databases.sql
 
 ddl/finance/            categories → expense_type → subcategories → expenses
-                        → merchant_name_auto_match → substring_auto_match
+                        → expense_splits → merchant_name_auto_match → substring_auto_match
                         → registered_contributions → contribution_room
                         → contribution_status
 ddl/seed/finance.*.sql
 
 ddl/parents_finance/    expense_type → categories → subcategories → expenses
-                        → merchant_name_auto_match → substring_auto_match
+                        → expense_splits → merchant_name_auto_match → substring_auto_match
 ddl/seed/parents_finance.*.sql
 ```
 
@@ -64,6 +64,7 @@ psql -d finance -f ddl/finance/categories.sql
 psql -d finance -f ddl/finance/expense_type.sql
 psql -d finance -f ddl/finance/subcategories.sql
 psql -d finance -f ddl/finance/expenses.sql
+psql -d finance -f ddl/finance/expense_splits.sql
 psql -d finance -f ddl/finance/merchant_name_auto_match.sql
 psql -d finance -f ddl/finance/substring_auto_match.sql
 psql -d finance -f ddl/finance/registered_contributions.sql
@@ -114,15 +115,21 @@ would report the wrong subcategory with no constraint violated.
 
 ## The two databases share one shape
 
-Both databases have the same six tables and columns: `expense_type` →
+Both databases have the same seven tables and columns: `expense_type` →
 `categories` → `subcategories`, `expenses` carrying both `category_id` and
-`subcategory_id`, and the two rule tables carrying `merchant_category` and
+`subcategory_id`, `expense_splits` holding the parts of a split expense, and the
+two rule tables carrying `merchant_category` and
 `merchant_subcategory`. `db/finance_base.py` serves both; a database subclass
 supplies only its taxonomy rows, merchant rules and policies.
 
 `expenses.adjusted_cost` is the amount set by hand in `myfinanceweb`. Empty means
 not edited. Never overwrite `cost`: the loader uses it to recognize loaded
 transactions. Reports use `COALESCE(adjusted_cost, cost)`.
+
+`expense_splits` holds the parts of an expense that `myfinanceweb` splits across
+categories. The parts add up to `COALESCE(adjusted_cost, cost)`; the app checks
+that, the database does not. An expense without rows there is not split. A report
+by category must use the parts instead of the expense's own category.
 
 `finance` alone also has `registered_contributions`, `contribution_room` and the
 view `contribution_status`, for TFSA and RRSP room tracking. Their rows are
@@ -163,7 +170,7 @@ never runs in CI. Run it before and after editing anything in `ddl/`.
 `scripts/rebuild_ddl_scratch.py` proves the rebuild recipe above still works.
 It builds both databases into scratch databases with distinct names, applies
 the tracked tree plus the generated seed, and asserts parity with live:
-column-for-column across all 12 shared-shape tables and the three `finance`-only
+column-for-column across all 14 shared-shape tables and the three `finance`-only
 relations, id sequences including the 6 and 16
 gaps, `expenses` empty, `parents_finance.expenses.comments` present, every
 seeded sequence past its max id, the whole tree re-applied with 0 rows inserted

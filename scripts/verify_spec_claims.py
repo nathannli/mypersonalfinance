@@ -587,7 +587,7 @@ def parents() -> None:
         f"got {unresolved}",
     )
 
-    # The convergence claim: both databases are the same six-table shape,
+    # The convergence claim: both databases are the same seven-table shape,
     # apart from the contribution relations only `finance` has.
     finance_tables = sorted(
         r[0]
