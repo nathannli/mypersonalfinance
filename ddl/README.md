@@ -126,6 +126,10 @@ supplies only its taxonomy rows, merchant rules and policies.
 not edited. Never overwrite `cost`: the loader uses it to recognize loaded
 transactions. Reports use `COALESCE(adjusted_cost, cost)`.
 
+`expenses.is_capital` is a boolean set by hand in `myfinanceweb` (default
+`false`, non-capital) to separate one-off capital purchases from recurring
+operating expenses. For split transactions, it applies to the whole transaction.
+
 `expense_splits` holds the parts of an expense that `myfinanceweb` splits across
 categories. The parts add up to `COALESCE(adjusted_cost, cost)`; the app checks
 that, the database does not. An expense without rows there is not split. A report
