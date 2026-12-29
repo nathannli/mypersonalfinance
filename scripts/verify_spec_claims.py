@@ -621,6 +621,13 @@ def parents() -> None:
         "P12b parents and finance share column shapes",
         f"got {shape_mismatch}",
     )
+    for db_name in ("finance", "parents_finance"):
+        ecols = cols(db_name, "expenses")
+        check(
+            ecols.get("is_capital") == ("boolean", "NO", "false"),
+            f"P12c {db_name}.expenses.is_capital is boolean NOT NULL DEFAULT false",
+            f"got {ecols.get('is_capital')}",
+        )
 
     for db_name, pairs in (
         (
