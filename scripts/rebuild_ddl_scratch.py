@@ -43,6 +43,7 @@ FINANCE_TABLES = (
     "expense_type",
     "subcategories",
     "expenses",
+    "expense_splits",
     "merchant_name_auto_match",
     "substring_auto_match",
 )
@@ -51,12 +52,16 @@ FINANCE_FILES = (
     "expense_type.sql",
     "subcategories.sql",
     "expenses.sql",
+    "expense_splits.sql",
     "merchant_name_auto_match.sql",
     "substring_auto_match.sql",
     "registered_contributions.sql",
     "contribution_room.sql",
     "contribution_status.sql",
 )
+# Hold personal rows only, so a rebuild leaves them empty and their ids are not
+# compared. `expense_splits` has no id column.
+UNSEEDED = ("expenses", "expense_splits")
 # Relations only `finance` has. No seeded ids, so the id checks skip them.
 FINANCE_ONLY = (
     "registered_contributions",
@@ -68,6 +73,7 @@ PARENTS_TABLES = (
     "categories",
     "subcategories",
     "expenses",
+    "expense_splits",
     "merchant_name_auto_match",
     "substring_auto_match",
 )
@@ -76,6 +82,7 @@ PARENTS_FILES = (
     "categories.sql",
     "subcategories.sql",
     "expenses.sql",
+    "expense_splits.sql",
     "merchant_name_auto_match.sql",
     "substring_auto_match.sql",
 )
@@ -250,8 +257,8 @@ def check_parity(
 
     mismatches = 0
     for table in tables:
-        if table == "expenses":
-            continue  # V13 holds it empty; its ids are not comparable.
+        if table in UNSEEDED:
+            continue  # V13 holds expenses empty; its ids are not comparable.
         if ids(live, table) != ids(scratch, table):
             mismatches += 1
             failures.append(
@@ -282,7 +289,7 @@ def check_parity(
             print(f"  V22 {database}: expenses.comments is text")
 
     for table in tables:
-        if table == "expenses":
+        if table in UNSEEDED:
             continue
         ok, why = sequence_guard(scratch, table)
         if not ok:
