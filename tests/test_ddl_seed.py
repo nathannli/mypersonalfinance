@@ -274,7 +274,12 @@ class TrackedDdlHasNoMerchantRows(unittest.TestCase):
         known = (
             set(MERCHANT_TABLES)
             | set(TAXONOMY_TABLES)
-            | {"expenses", "registered_contributions", "contribution_room"}
+            | {
+                "expenses",
+                "expense_splits",
+                "registered_contributions",
+                "contribution_room",
+            }
         )
         for path in self.files:
             text = path.read_text(encoding="utf-8")
