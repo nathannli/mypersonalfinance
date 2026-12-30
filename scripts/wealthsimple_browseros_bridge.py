@@ -23,7 +23,6 @@ from scripts.browseros_common import (
     BrowserOSSession,
     BrowserOSSessionFactory,
     FastMCPBrowserOSSession,
-    act,
     browseros_mcp_url,
     button_ref,
     click,
@@ -450,12 +449,11 @@ def displayed_total(current: str, plan: str) -> DisplayedTotal:
     raise RuntimeError(f"Wealthsimple shows no {plan} contributions total")
 
 
-def account_link(current: str, plan: str) -> str | None:
-    match = re.search(
-        rf'\[url="({re.escape(BASE_URL)}/app/account-details/{plan.lower()}-[\w-]+)"',
-        current,
-    )
-    return match.group(1) if match else None
+def plan_link_ref(current: str, plan: str) -> str | None:
+    for _, name, ref in controls(current, ("link",)):
+        if name == plan:
+            return ref
+    return None
 
 
 async def wait_until(
@@ -489,22 +487,27 @@ async def read_displayed_total(
     current = await wait_until(
         session,
         page,
-        lambda c: account_link(c, plan) or collapsed(c),
+        lambda c: plan_link_ref(c, plan) or collapsed(c),
         f"{plan} account on the home page",
     )
-    if account_link(current, plan) is None:
+    if plan_link_ref(current, plan) is None:
         await click(session, page, collapsed(current))
         current = await wait_until(
-            session, page, lambda c: account_link(c, plan), f"{plan} account link"
+            session, page, lambda c: plan_link_ref(c, plan), f"{plan} account link"
         )
-    target = account_link(current, plan)
-    await session.call("navigate", {"page": page, "url": target})
-    current = await wait_until(
-        session,
-        page,
-        lambda c: f"origin={target}" in c and button_ref(c, "View account details"),
-        f"{plan} account page",
-    )
+    await click(session, page, plan_link_ref(current, plan))
+
+    def on_plan_page(c: str) -> bool:
+        try:
+            url = page_url(c)
+        except RuntimeError:
+            return False
+        return (
+            f"/app/account-details/{plan.lower()}-" in url
+            and button_ref(c, "View account details") is not None
+        )
+
+    current = await wait_until(session, page, on_plan_page, f"{plan} account page")
     await click(session, page, button_ref(current, "View account details"))
     current = await wait_until(
         session,
@@ -559,7 +562,7 @@ async def export_activities(
     # Names repeat across closed accounts, so take each box by position.
     for index in range(len(registered_boxes(current))):
         refs = registered_boxes(await snapshot(session, page))
-        await act(session, page, "check", ref=refs[index])
+        await click(session, page, refs[index])
     current = await wait_until(
         session, page, lambda c: button_ref(c, "Download CSV"), "Download CSV button"
     )
