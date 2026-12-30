@@ -94,6 +94,7 @@ APPROVAL_NOTICE = (
 USER_FIELD = "Username or Access Card"
 PASSWORD_FIELD = "Password"
 AUTHENTICATED_MARKER = 'link "Logout"'
+AUTHENTICATED_HEADING = 'heading "My Accounts"'
 PRIVACY_DIALOG = 'alertdialog "Privacy"'
 PRIVACY_CLOSE = "Close"
 TEXT_ME = "Text me"
@@ -107,6 +108,13 @@ MFA_CODE_TIMEOUT_SECONDS = 3 * 60
 # A/c" and the card link "TD CASH BACK VISA INFINITE* CARD".
 ACCOUNT_MARKERS = {"debit": ("cheq",), "visa": ("visa",)}
 LOGOUT_LINK = "Logout"
+# The signed-in header's Logout anchor is not named in the aria snapshot, so
+# sign-out finds it by its visible text in the page.
+LOGOUT_SCRIPT = (
+    "() => { const link = [...document.querySelectorAll('a,button')]"
+    ".find(element => element.textContent.trim() === 'Logout');"
+    " if (!link) return false; link.click(); return true; }"
+)
 # Chequing activity page: a "Quick filters" combobox, a "Filter" button opening a
 # form with "From" and "To" textboxes (typed as MM/DD/YYYY, shown as "Oct 8,
 # 2026") and an "Apply filters" button. After applying, Quick filters reads
@@ -121,7 +129,11 @@ APPLY_FILTERS = "Apply filters"
 CUSTOM_RANGE = "Custom"
 # The transaction table's date cells read like "Oct 8, 2026". The range text above
 # the table is not in the accessibility snapshot, so the cells are what is checked.
-TABLE_DATE_PATTERN = re.compile(r'^\s*- cell "([A-Z][a-z]{2} \d{1,2}, \d{4})"', re.M)
+TABLE_DATE_PATTERN = re.compile(
+    r'^\s*- (?:cell\s+"|row\b[^\n]*?:\s*"?)'
+    r"([A-Z][a-z]{2} \d{1,2}, \d{4})",
+    re.M,
+)
 TABLE_DATE_FORMAT = "%b %d, %Y"
 PAGE_DOWNLOAD = "Download"
 MAX_HISTORY_DAYS = 548
@@ -182,7 +194,13 @@ def sign_on_form(current: str) -> tuple[tuple[str, str], str] | None:
 
 
 def is_authenticated_page(current: str) -> bool:
-    return sign_on_form(current) is None and AUTHENTICATED_MARKER in current
+    if sign_on_form(current) is not None:
+        return False
+    # EasyWeb's current header renders Logout inside a custom element whose
+    # accessible name Playwright leaves out of the aria snapshot, so the
+    # accounts heading is the other signed-in marker. easyweb.td.com itself
+    # can show a loading page before the sign-on form appears.
+    return AUTHENTICATED_MARKER in current or AUTHENTICATED_HEADING in current
 
 
 def last_four(value: str) -> str:
@@ -384,6 +402,25 @@ def dialog_block(current: str) -> str:
     return "" if index < 0 else current[index:]
 
 
+OFFERS_DISMISS = "No thanks"
+
+
+async def dismiss_offers_dialog(
+    session: BrowserOSSession, page: int, current: str
+) -> str:
+    """Close the offers dialog that covers the account list, if present."""
+    found = find_control(current, (OFFERS_DISMISS,), ("link", "button"))
+    if found is None:
+        return current
+    await click(session, page, found[1])
+    return await wait_for(
+        session,
+        page,
+        lambda c: find_control(c, (OFFERS_DISMISS,), ("link", "button")) is None,
+        "the offers dialog to close",
+    )
+
+
 def form_date(value: date) -> str:
     return value.strftime("%m/%d/%Y")
 
@@ -452,6 +489,7 @@ async def open_account(
         lambda c: bool(account_links(c, account)),
         f"the {account} account on the account list",
     )
+    listed = await dismiss_offers_dialog(session, page, listed)
     refs = account_links(listed, account)
     if len(refs) > 1:
         raise TdError(f"TD lists {len(refs)} {account} accounts; cannot choose")
@@ -751,6 +789,20 @@ async def export_visa(
     return files
 
 
+async def sign_out(session: BrowserOSSession, page: int) -> None:
+    """Click the signed-in header's Logout control when the snapshot omits it."""
+    try:
+        current = await snapshot(session, page)
+        require_td_url(current)
+        clicked = await session.call(
+            "evaluate_in_page", {"page": page, "func": LOGOUT_SCRIPT}
+        )
+    except RuntimeError:
+        return
+    if clicked:
+        await asyncio.sleep(2)
+
+
 async def run_download(
     account: str,
     since: date,
@@ -778,15 +830,18 @@ async def run_download(
         sign_out_names=(LOGOUT_LINK,),
         sign_out_roles=("link",),
     ) as (session, page, workdir):
-        accounts_page = await authenticate(session, page, user, password)
-        export = export_debit if account == "debit" else export_visa
-        files = await export(
-            session,
-            page,
-            accounts_page,
-            since,
-            min(until, date.today()),
-            workdir,
-        )
-        logger.info("TD exported %s activity (%s file(s))", account, len(files))
-        return files
+        try:
+            accounts_page = await authenticate(session, page, user, password)
+            export = export_debit if account == "debit" else export_visa
+            files = await export(
+                session,
+                page,
+                accounts_page,
+                since,
+                min(until, date.today()),
+                workdir,
+            )
+            logger.info("TD exported %s activity (%s file(s))", account, len(files))
+            return files
+        finally:
+            await sign_out(session, page)

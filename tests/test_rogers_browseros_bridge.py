@@ -100,6 +100,14 @@ class TestRogersBrowserOSBridge(unittest.TestCase):
             self.assertEqual(download_timeouts, [180])
             self.assertIn(("tabs", {"action": "close", "page": 11}), browser.calls)
 
+    def test_download_transactions_ref_reads_current_snapshot_shape(self):
+        current = page(
+            bridge.TRANSACTIONS_URL,
+            "- generic [ref=e7] [cursor=pointer]: Download transactions "
+            "StatementDownloadWebIcon",
+        )
+        self.assertEqual(bridge.download_transactions_ref(current), "e7")
+
     def test_rogers_two_step_sign_in_fills_username_then_password(self):
         username_step = page(
             bridge.LOGIN_URL,

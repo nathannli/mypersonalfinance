@@ -38,11 +38,25 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
         for host in [
             "secure.cibc.com.evil.test",
             "www.cibconline.cibc.com",
+            "www.cibc.com",
             "evil.test",
         ]:
             with self.subTest(host=host):
                 with self.assertRaises(RuntimeError):
                     bridge.require_origin(page(host), secret=True)
+
+    def test_sign_on_link_clicked_from_public_page(self):
+        start = page(
+            bridge.START_HOST,
+            '- link "Sign on to CIBC Online Banking." [ref=e1]',
+        )
+        signed = page(bridge.EXPORT_HOST, '- button "Sign out" [ref=e2]')
+        session = Session([start, start, signed])
+        asyncio.run(bridge.authenticate(session, 1, "user", "password"))
+        self.assertEqual(
+            session.calls[1],
+            ("act", {"page": 1, "kind": "click", "ref": "e1"}),
+        )
 
     def test_offer_page_dismissed_before_sign_in(self):
         offer = page(
@@ -94,6 +108,29 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
             if name == "act" and args["kind"] == "click"
         ]
         self.assertEqual(clicks, [{"page": 1, "kind": "click", "ref": "e3"}])
+
+    def test_remembered_card_uses_different_card(self):
+        remembered = page(
+            bridge.LOGIN_HOST,
+            '- button "Sign on with a different card" [ref=e1]',
+        )
+        card = page(
+            bridge.LOGIN_HOST,
+            '- textbox "Card number" [ref=e2]\n- button "Continue" [ref=e3]',
+        )
+        signed = page(bridge.EXPORT_HOST, '- button "Sign out" [ref=e4]')
+        session = Session([remembered, remembered, card, card, signed])
+        asyncio.run(bridge.authenticate(session, 1, "user", "password"))
+        self.assertEqual(
+            session.calls[1],
+            ("act", {"page": 1, "kind": "click", "ref": "e1"}),
+        )
+        fills = [
+            args
+            for name, args in session.calls
+            if name == "act" and args["kind"] == "fill"
+        ]
+        assert len(fills) == 1 and fills[0]["fields"][0]["value"] == "user"
 
     def test_login_uses_canonical_keys(self):
         current = page(
@@ -353,7 +390,7 @@ class TestCibcBrowserOSBridge(unittest.TestCase):
         body = "\n".join(
             f'- combobox "{name}" [ref=e{i}]' for i, name in enumerate(names)
         )
-        body += '\n- option "CIBC MasterCard XXXX" [ref=e20]\n- button "Download Transactions" [ref=e21]\n- generic "All within date range" [ref=e22]'
+        body += '\n- option "CIBC MasterCard XXXX" [ref=e20]\n- button "Download Transactions" [ref=e21]\n- generic [ref=e22] [cursor=pointer]: All within date range'
         current = page(bridge.EXPORT_HOST, body)
         session = Session([current] * 11)
         raw = tmp_path / "download.csv"
