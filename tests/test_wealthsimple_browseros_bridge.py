@@ -580,8 +580,8 @@ class TestRunContributionsExport(unittest.TestCase):
         self.assertNotIn("download", [name for name, _ in fake.calls])
 
 
-class TestReadRowsCompatibility(unittest.TestCase):
-    def test_v3_read_rows_inline_spilled_and_legacy_wrapped(self):
+class TestReadRowsRunTool(unittest.TestCase):
+    def test_v3_read_rows_decodes_run_tool_value(self):
         from unittest.mock import MagicMock
         from scripts import browseros_common as shared
 
@@ -597,85 +597,42 @@ class TestReadRowsCompatibility(unittest.TestCase):
         }
         payload_json = json.dumps(payload)
         client = MagicMock()
+        seen = []
+        replies = []
 
-        def set_result(result):
-            async def call_tool(*args, **kwargs):
-                return result
+        async def call_tool(tool_name, arguments, **kwargs):
+            seen.append((tool_name, arguments))
+            reply = replies.pop(0)
+            if isinstance(reply, str):
+                return MagicMock(content=[MagicMock(text=reply)])
+            return MagicMock(content=[MagicMock(text=json.dumps(reply))])
 
-            client.call_tool.side_effect = call_tool
-
+        client.call_tool.side_effect = call_tool
         with patch.object(shared, "Client", return_value=client):
             session = shared.FastMCPBrowserOSSession("http://127.0.0.1:9010/mcp")
 
-            # Inline structured value
-            set_result(
-                MagicMock(
-                    data={"changed": False, "page": 7, "value": payload_json},
-                    content=[MagicMock(text=page(TARGET, payload_json))],
-                )
-            )
+            # The run tool returns the page script's JSON text as its value.
+            replies.append({"value": payload_json})
             self.assertEqual(asyncio.run(bridge.read_rows(session, 7)), payload)
-
-            # Spilled result.json under DEFAULT_BROWSEROS_DOWNLOAD_DIR
-            with tempfile.TemporaryDirectory() as tool_dir:
-                root = Path(tool_dir)
-                saved = root / "s1" / "result.json"
-                saved.parent.mkdir(parents=True)
-                saved.write_text(
-                    json.dumps(
-                        {
-                            "isError": False,
-                            "structuredContent": {"value": payload_json},
-                        }
-                    ),
-                    encoding="utf-8",
-                )
-                with patch.object(shared, "DEFAULT_BROWSEROS_DOWNLOAD_DIR", root):
-                    set_result(
-                        MagicMock(
-                            data={"writtenToFile": True, "path": str(saved)},
-                            content=[],
-                        )
-                    )
-                    self.assertEqual(asyncio.run(bridge.read_rows(session, 7)), payload)
-
-                    # Truncated JSON in saved file raises
-                    saved.write_text(
-                        json.dumps(
-                            {
-                                "isError": False,
-                                "structuredContent": {"value": '{"rows": ['},
-                            }
-                        ),
-                        encoding="utf-8",
-                    )
-                    with self.assertRaises(RuntimeError):
-                        asyncio.run(bridge.read_rows(session, 7))
-
-                    # isError=True raises
-                    saved.write_text(
-                        json.dumps(
-                            {
-                                "isError": True,
-                                "structuredContent": {"value": payload_json},
-                            }
-                        ),
-                        encoding="utf-8",
-                    )
-                    with self.assertRaises(RuntimeError):
-                        asyncio.run(bridge.read_rows(session, 7))
+            self.assertEqual(seen[0][0], "run")
+            self.assertIn("querySelector('main')", seen[0][1]["code"])
 
             # None value raises
-            set_result(MagicMock(data={"changed": False}, content=[]))
+            replies.append({"value": None})
             with self.assertRaises(RuntimeError):
                 asyncio.run(bridge.read_rows(session, 7))
 
             # Missing rows/loadMore raises
-            set_result(MagicMock(data={"value": '{"rows": []}'}, content=[]))
+            replies.append({"value": '{"rows": []}'})
             with self.assertRaises(RuntimeError):
                 asyncio.run(bridge.read_rows(session, 7))
 
-        # Legacy wrapped string with missing [END raises
+            # An unreadable run result raises
+            replies.append("not json")
+            with self.assertRaises(RuntimeError):
+                asyncio.run(bridge.read_rows(session, 7))
+
+        # Wrapped string with missing [END raises
         bad_wrapped = f"[UNTRUSTED_PAGE_CONTENT nonce=1 origin={TARGET}] data\n{payload_json}\nTip: trailing"
         fake_bad = ScriptedBrowserOS([ACTIVITY])
 

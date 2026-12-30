@@ -62,7 +62,14 @@ class BrowserOSSessionFactory(Protocol):
 
 
 class FastMCPBrowserOSSession:
-    """Small adapter that keeps BrowserOS MCP responses out of bridge callers."""
+    """Small adapter that drives BrowserOS neo's single MCP `run` tool.
+
+    BrowserOS neo 0.54 replaced its separate MCP tools (tabs, snapshot, act,
+    navigate, download, evaluate_in_page) with one `run` tool that runs
+    JavaScript against a Playwright page. Bridges still make those tool-style
+    calls; this adapter translates each call into a small run script and
+    renders the returned aria snapshot in the text layout the bridges parse.
+    """
 
     def __init__(self, endpoint: str):
         self.endpoint = endpoint
@@ -71,6 +78,8 @@ class FastMCPBrowserOSSession:
             timeout=ACTION_TIMEOUT_SECONDS,
             init_timeout=ACTION_TIMEOUT_SECONDS,
         )
+        self._real_refs: dict[int, dict[str, str]] = {}
+        self._option_refs: dict[int, dict[str, tuple[str, str]]] = {}
 
     async def __aenter__(self) -> "FastMCPBrowserOSSession":
         await asyncio.to_thread(ensure_browseros_mcp, self.endpoint)
@@ -87,16 +96,229 @@ class FastMCPBrowserOSSession:
         *,
         timeout: float | None = None,
     ) -> Any:
+        code = self._run_code(tool_name, arguments, timeout)
+        run_arguments: dict[str, Any] = {"code": code}
+        if timeout is not None:
+            run_arguments["timeout"] = min(int(timeout * 1000), 900_000)
         try:
             if timeout is None:
-                result = await self.client.call_tool(tool_name, arguments)
+                result = await self.client.call_tool("run", run_arguments)
             else:
                 result = await self.client.call_tool(
-                    tool_name, arguments, timeout=timeout
+                    "run", run_arguments, timeout=timeout
                 )
         except Exception as exc:
             raise RuntimeError(f"BrowserOS MCP {tool_name} failed: {exc}") from exc
-        return _normalize_mcp_result(tool_name, result)
+        return self._decode_run_result(tool_name, arguments, result)
+
+    def _real_ref(self, page: int, ref: Any) -> str:
+        if not isinstance(ref, str) or not ref:
+            raise RuntimeError("BrowserOS action needs a control reference")
+        return self._real_refs.get(page, {}).get(ref, ref)
+
+    def _run_code(
+        self, tool_name: str, arguments: dict[str, Any], timeout: float | None
+    ) -> str:
+        if tool_name == "tabs":
+            return self._tabs_js(arguments)
+        page = _require_page_id(arguments.get("page"))
+        if tool_name == "snapshot":
+            return _page_setup_js(page, missing_is_empty=True) + (
+                "let snap;\n"
+                "try { snap = await p.ariaSnapshot(); } catch (error) {\n"
+                "  await new Promise((resolve) => setTimeout(resolve, 300));\n"
+                "  try { snap = await p.ariaSnapshot(); } catch (error2) {\n"
+                "    return { url: '', snap: '' };\n"
+                "  }\n"
+                "}\n"
+                "try {\n"
+                "  const lines = snap.split('\\n');\n"
+                "  for (let i = 0; i < lines.length; i++) {\n"
+                "    const match = lines[i].match("
+                r'/^(\s*- combobox "[^"]*"[^\n]*\[ref=([^\]]+)\]):?$/'
+                ");\n"
+                "    if (!match) continue;\n"
+                "    try {\n"
+                "      const text = (await p.getByRef(match[2]).innerText())"
+                ".replace(/\\s+/g, ' ').trim();\n"
+                "      if (text) lines[i] = match[1] + ': ' + JSON.stringify(text);\n"
+                "    } catch (error) {}\n"
+                "  }\n"
+                "  snap = lines.join('\\n');\n"
+                "} catch (error) {}\n"
+                "return { url: p.url(), snap };"
+            )
+        if tool_name == "act":
+            return _page_setup_js(page) + self._act_js(page, arguments)
+        if tool_name == "navigate":
+            url = arguments.get("url")
+            if not isinstance(url, str) or not url:
+                raise RuntimeError("BrowserOS navigate needs a URL")
+            return _page_setup_js(page) + (
+                f"await p.goto({json.dumps(url)}, {{ timeout: 25000 }});\n"
+                "return { url: p.url() };"
+            )
+        if tool_name == "evaluate_in_page":
+            source = arguments.get("func")
+            if source is None:
+                source = arguments.get("code")
+            if not isinstance(source, str) or not source.strip():
+                raise RuntimeError("BrowserOS evaluate_in_page needs script text")
+            expression = _evaluate_expression(source)
+            return _page_setup_js(page) + (
+                f"const value = await p.evaluate({json.dumps(expression)});\n"
+                "return { value: value === undefined ? null : value };"
+            )
+        if tool_name == "download":
+            return _page_setup_js(page) + self._download_js(page, arguments, timeout)
+        raise RuntimeError(f"BrowserOS MCP tool is not supported: {tool_name}")
+
+    def _tabs_js(self, arguments: dict[str, Any]) -> str:
+        action = arguments.get("action")
+        if action == "new":
+            url = arguments.get("url")
+            lines = ["const p = await context.newPage();"]
+            if isinstance(url, str) and url:
+                lines.append(
+                    "try { await p.goto("
+                    f"{json.dumps(url)}, {{ waitUntil: 'domcontentloaded', timeout: 20000 }}"
+                    "); } catch (error) {}"
+                )
+            lines.append("return { page: p.tabId };")
+            return "\n".join(lines)
+        if action == "close":
+            page = _require_page_id(arguments.get("page"))
+            return (
+                "const __pages = context.pages();\n"
+                f"const p = __pages.find((item) => item.tabId === {page});\n"
+                "if (p) await p.close();\n"
+                "return {};"
+            )
+        raise RuntimeError(f"BrowserOS tabs action is not supported: {action!r}")
+
+    def _act_js(self, page: int, arguments: dict[str, Any]) -> str:
+        kind = arguments.get("kind")
+        if kind == "click":
+            ref = arguments.get("ref")
+            option = self._option_refs.get(page, {}).get(ref)
+            if option is not None:
+                combobox_ref, label = option
+                return (
+                    f"await p.getByRef({json.dumps(combobox_ref)})"
+                    f".selectOption({json.dumps(label)});\nreturn {{}};"
+                )
+            real = self._real_ref(page, ref)
+            return f"await p.getByRef({json.dumps(real)}).click();\nreturn {{}};"
+        if kind == "fill":
+            fields = arguments.get("fields")
+            if not isinstance(fields, list) or not fields:
+                raise RuntimeError("BrowserOS fill needs at least one field")
+            lines = []
+            for field in fields:
+                real = self._real_ref(page, field.get("ref"))
+                value = str(field.get("value"))
+                lines.extend(
+                    [
+                        "{",
+                        f"  const __field = p.getByRef({json.dumps(real)});",
+                        "  await __field.click();",
+                        '  await __field.press("ControlOrMeta+a");',
+                        '  await __field.press("Backspace");',
+                    ]
+                )
+                if value:
+                    lines.append(
+                        "  await __field.pressSequentially("
+                        f"{json.dumps(value)}, {{ delay: 10 }});"
+                    )
+                lines.append("}")
+            lines.append("return {};")
+            return "\n".join(lines)
+        if kind == "focus":
+            real = self._real_ref(page, arguments.get("ref"))
+            return f"await p.getByRef({json.dumps(real)}).focus();\nreturn {{}};"
+        if kind == "press":
+            key = arguments.get("key")
+            if not isinstance(key, str) or not key:
+                raise RuntimeError("BrowserOS press needs a key")
+            return f"await p.keyboard.press({json.dumps(key)});\nreturn {{}};"
+        if kind == "type":
+            text = arguments.get("text")
+            if not isinstance(text, str):
+                raise RuntimeError("BrowserOS type needs text")
+            return f"await p.keyboard.type({json.dumps(text)});\nreturn {{}};"
+        if kind == "select":
+            real = self._real_ref(page, arguments.get("ref"))
+            value = arguments.get("value")
+            return (
+                f"await p.getByRef({json.dumps(real)})"
+                f".selectOption({json.dumps(str(value))});\nreturn {{}};"
+            )
+        if kind in ("check", "uncheck"):
+            real = self._real_ref(page, arguments.get("ref"))
+            return f"await p.getByRef({json.dumps(real)}).{kind}();\nreturn {{}};"
+        raise RuntimeError(f"BrowserOS act kind is not supported: {kind!r}")
+
+    def _download_js(
+        self, page: int, arguments: dict[str, Any], timeout: float | None
+    ) -> str:
+        real = self._real_ref(page, arguments.get("ref"))
+        wait_ms = int(
+            (timeout if timeout is not None else ACTION_TIMEOUT_SECONDS) * 1000
+        )
+        return (
+            "let download;\n"
+            "[download] = await Promise.all([\n"
+            f"  p.waitForEvent('download', {{ timeout: {wait_ms} }}),\n"
+            f"  p.getByRef({json.dumps(real)}).click(),\n"
+            "]);\n"
+            "const failure = await download.failure();\n"
+            "if (failure) {\n"
+            "  const reason = /cancel/i.test(failure)\n"
+            "    ? 'Download was canceled' : failure;\n"
+            "  throw new Error('download failed: ' + reason);\n"
+            "}\n"
+            "const path = await download.path();\n"
+            "return { path: path, suggestedFilename: download.suggestedFilename() };"
+        )
+
+    def _decode_run_result(
+        self, tool_name: str, arguments: dict[str, Any], result: Any
+    ) -> Any:
+        content = getattr(result, "content", None)
+        if content is None:
+            raise RuntimeError("BrowserOS returned an empty run result")
+        try:
+            payload, _ = json.JSONDecoder().raw_decode(
+                _first_content_text(content).lstrip()
+            )
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("BrowserOS returned an unreadable run result") from exc
+        if not isinstance(payload, dict):
+            raise RuntimeError("BrowserOS returned an unexpected run result")
+        if tool_name == "snapshot":
+            page = _require_page_id(arguments.get("page"))
+            aria = payload.get("snap")
+            url = payload.get("url")
+            real_refs: dict[str, str] = {}
+            option_refs: dict[str, tuple[str, str]] = {}
+            rendered = _render_run_snapshot(
+                aria if isinstance(aria, str) else "",
+                url if isinstance(url, str) else "",
+                real_refs,
+                option_refs,
+            )
+            self._real_refs[page] = real_refs
+            self._option_refs[page] = option_refs
+            return rendered
+        if tool_name == "evaluate_in_page":
+            return payload.get("value")
+        if tool_name == "download":
+            path = payload.get("path")
+            if not isinstance(path, str) or not path:
+                raise RuntimeError("BrowserOS did not return a downloaded CSV path")
+            return {"path": path, "download_path": path}
+        return payload
 
 
 def _first_content_text(content: Any) -> str:
@@ -109,65 +331,164 @@ def _first_content_text(content: Any) -> str:
     return response_text(content)
 
 
-def _read_confined_tool_output(raw_path: Any) -> str:
-    if not isinstance(raw_path, str) or not raw_path:
-        raise RuntimeError("BrowserOS returned an invalid tool output path")
-    root = DEFAULT_BROWSEROS_DOWNLOAD_DIR.expanduser().resolve()
-    try:
-        resolved = Path(raw_path).expanduser().resolve(strict=True)
-    except OSError as exc:
-        raise RuntimeError(
-            f"BrowserOS saved output file is missing or unreadable: {exc}"
-        ) from exc
-    if not resolved.is_relative_to(root):
-        raise RuntimeError("BrowserOS saved output path escapes tool-output directory")
-    if not resolved.is_file():
-        raise RuntimeError("BrowserOS saved output path is not a regular file")
-    try:
-        return resolved.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise RuntimeError(
-            f"BrowserOS saved output file could not be read: {exc}"
-        ) from exc
+_RUN_REF_PATTERN = re.compile(r"\[ref=([^\]\s]+)\]")
+_PLAIN_REF_PATTERN = re.compile(r"^e\d+$")
+_YAML_QUOTED_CONTROL = re.compile(r"^(\s*)- '(.*)'$")
+_CONTROL_ROLE_START = re.compile(r'^[A-Za-z][A-Za-z0-9]* "')
+_COMBOBOX_LINE = re.compile(r'^(\s*)- combobox "')
+_OPTION_LINE = re.compile(r'^(\s*)- option ("[^"]*")(.*)$')
+_CONTROL_VALUE_LINE = re.compile(r"^(\s*- [A-Za-z][^\n]*\[ref=e\d+\]): (.+)$")
 
 
-def _normalize_mcp_result(tool_name: str, result: Any) -> Any:
-    data = getattr(result, "data", None)
-    content = getattr(result, "content", None)
-    if tool_name == "snapshot":
-        if isinstance(data, dict) and data.get("writtenToFile") is True:
-            return _read_confined_tool_output(data.get("path"))
-        if content is not None:
-            return _first_content_text(content)
-        return data
-    if tool_name == "evaluate_in_page":
-        if isinstance(data, dict):
-            if data.get("writtenToFile") is True:
-                raw = _read_confined_tool_output(data.get("path"))
-                try:
-                    envelope = json.loads(raw)
-                except json.JSONDecodeError as exc:
-                    raise RuntimeError(
-                        "BrowserOS saved evaluate output is invalid JSON"
-                    ) from exc
-                if (
-                    not isinstance(envelope, dict)
-                    or envelope.get("isError") is not False
-                ):
-                    raise RuntimeError(
-                        "BrowserOS saved evaluate output reported an error"
-                    )
-                structured = envelope.get("structuredContent")
-                if not isinstance(structured, dict) or "value" not in structured:
-                    raise RuntimeError(
-                        "BrowserOS saved evaluate output is missing structuredContent.value"
-                    )
-                return structured["value"]
-            return data.get("value")
-        if content is not None:
-            return _first_content_text(content)
-        return data
-    return data if data is not None else content
+def _require_page_id(page: Any) -> int:
+    if isinstance(page, bool) or not isinstance(page, int) or page < 0:
+        raise RuntimeError("BrowserOS did not return a valid task-owned page id")
+    return page
+
+
+def _page_setup_js(page: int, *, missing_is_empty: bool = False) -> str:
+    lines = [
+        "const __pages = context.pages();",
+        f"const p = __pages.find((item) => item.tabId === {page});",
+    ]
+    if missing_is_empty:
+        lines.append("if (!p) return { url: '', snap: '' };")
+    else:
+        lines.append("if (!p) throw new Error('BrowserOS page is no longer open');")
+    return "\n".join(lines) + "\n"
+
+
+def _evaluate_expression(source: str) -> str:
+    """Wrap an old evaluate_in_page script as a Playwright evaluate expression."""
+    stripped = source.lstrip()
+    if stripped.startswith(("(", "async ", "function ", "function(")):
+        return f"({source})()"
+    return f"(() => {{\n{source}\n}})()"
+
+
+def _unquote_scalar(text: str) -> str:
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        return text[1:-1]
+    if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
+        return text[1:-1].replace("''", "'")
+    return text
+
+
+def _quote_value(value: str) -> str:
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        return value
+    return f'"{_unquote_scalar(value)}"'
+
+
+def _quote_control_value(line: str) -> str:
+    match = _CONTROL_VALUE_LINE.match(line)
+    if match is None:
+        return line
+    return f"{match.group(1)}: {_quote_value(match.group(2).strip())}"
+
+
+def _with_combobox_display(line: str, chosen: str | None) -> str:
+    stripped = line.rstrip()
+    if chosen is None:
+        return _quote_control_value(stripped)
+    match = _CONTROL_VALUE_LINE.match(stripped)
+    if match is not None:
+        return f'{match.group(1)}: "{chosen}"'
+    if stripped.endswith(":"):
+        return f'{stripped[:-1]}: "{chosen}"'
+    return _quote_control_value(stripped)
+
+
+def _render_run_snapshot(
+    aria: str,
+    url: str,
+    real_refs: dict[str, str],
+    option_refs: dict[str, tuple[str, str]],
+) -> str:
+    """Render a neo aria snapshot in the snapshot text the bridges parse.
+
+    The old BrowserOS snapshot tool returned page text with an
+    ``[UNTRUSTED_PAGE_CONTENT ... origin=...]`` header, ``e<n>`` refs, quoted
+    control values and referenced option lines. ``run`` returns a Playwright
+    aria snapshot: no header, frame-scoped refs, unquoted values, and options
+    nested under their combobox without refs. This restores the old shape and
+    records what an option ref or a frame-scoped ref stands for.
+    """
+    if not isinstance(url, str) or not url.startswith("https://"):
+        return ""
+
+    alias_by_original: dict[str, str] = {}
+    next_alias = 900001
+    normalized: list[str] = []
+    for raw in aria.splitlines():
+        line = raw
+        quoted = _YAML_QUOTED_CONTROL.match(line)
+        if quoted and _CONTROL_ROLE_START.match(quoted.group(2)):
+            line = f"{quoted.group(1)}- {quoted.group(2).replace(chr(39) * 2, chr(39))}"
+
+        def alias_ref(match: re.Match[str]) -> str:
+            nonlocal next_alias
+            original = match.group(1)
+            if _PLAIN_REF_PATTERN.match(original):
+                return match.group(0)
+            alias = alias_by_original.get(original)
+            if alias is None:
+                alias = f"e{next_alias}"
+                next_alias += 1
+                alias_by_original[original] = alias
+                real_refs[alias] = original
+            return f"[ref={alias}]"
+
+        normalized.append(_RUN_REF_PATTERN.sub(alias_ref, line))
+
+    next_option = 800001
+    rendered: list[str] = []
+    index = 0
+    while index < len(normalized):
+        line = normalized[index]
+        if not _COMBOBOX_LINE.match(line):
+            rendered.append(_quote_control_value(line))
+            index += 1
+            continue
+        indent = len(line) - len(line.lstrip())
+        end = index + 1
+        while end < len(normalized):
+            child = normalized[end]
+            if child.strip() and len(child) - len(child.lstrip()) <= indent:
+                break
+            end += 1
+        block = normalized[index + 1 : end]
+        ref_match = _RUN_REF_PATTERN.search(line)
+        combobox_ref = ref_match.group(1) if ref_match else None
+        labels: list[str] = []
+        chosen: str | None = None
+        for position, child in enumerate(block):
+            option = _OPTION_LINE.match(child)
+            if option is None:
+                block[position] = _quote_control_value(child)
+                continue
+            label = _unquote_scalar(option.group(2))
+            rest = option.group(3)
+            labels.append(label)
+            if "[selected]" in rest and chosen is None:
+                chosen = label
+            if combobox_ref is not None and "[ref=" not in rest:
+                option_alias = f"e{next_option}"
+                next_option += 1
+                option_refs[option_alias] = (
+                    real_refs.get(combobox_ref, combobox_ref),
+                    label,
+                )
+                rest = f"{rest} [ref={option_alias}]"
+            block[position] = f"{option.group(1)}- option {option.group(2)}{rest}"
+        if chosen is None and labels:
+            chosen = labels[0]
+        rendered.append(_with_combobox_display(line, chosen))
+        rendered.extend(block)
+        index = end
+
+    body = "\n".join(rendered)
+    return f"[UNTRUSTED_PAGE_CONTENT nonce=1 origin={url}] data\n{body}\n[END]"
 
 
 def browseros_mcp_url() -> str:

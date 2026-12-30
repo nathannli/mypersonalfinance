@@ -401,14 +401,18 @@ def periods_overlapping(labels: list[str], since: date, until: date) -> list[str
 def download_transactions_ref(current: str) -> str | None:
     """Ref of the Download transactions control.
 
-    In the snapshot it is a nameless generic whose child paragraph carries
-    the text, so the ref sits on the line above the paragraph.
+    In the older snapshot it is a nameless generic whose child paragraph
+    carries the text, so the ref sits on the line above the paragraph. The
+    current snapshot carries the text on the generic line itself.
     """
     ref: str | None = None
     for line in current.splitlines():
         match = re.match(r"\s*- generic \[ref=(e\d+)\]", line)
         if match:
             ref = match.group(1)
+            if DOWNLOAD_TRANSACTIONS.lower() in line.lower():
+                return ref
+            continue
         if f'"{DOWNLOAD_TRANSACTIONS}"' in line and ref is not None:
             return ref
     return None

@@ -127,6 +127,33 @@ class TestTDBrowserOSBridge(unittest.TestCase):
             ]
             self.assertEqual(steps[steps.index("fill") - 1], "clear")
 
+    def test_td_offers_dialog_is_dismissed_before_opening_the_account(self):
+        offers = page(
+            "https://easyweb.td.com/accounts",
+            '- heading "My Accounts" [ref=e1]\n'
+            '- link "No thanks" [ref=e2]\n'
+            '- link "Joint C$ Cheq A/c" [ref=e3]',
+        )
+        accounts = page(
+            "https://easyweb.td.com/accounts",
+            '- heading "My Accounts" [ref=e1]\n- link "Joint C$ Cheq A/c" [ref=e3]',
+        )
+        cheq = page(
+            "https://easyweb.td.com/accounts/cheq",
+            '- combobox "Quick filters" [ref=e4]: "Last 30 days"\n'
+            '- button "Filter" [ref=e5]',
+        )
+        browser = ScriptedTDBrowserOS([offers, accounts, cheq])
+        activity = asyncio.run(bridge.open_account(browser, 12, offers, "debit"))
+        self.assertTrue(bridge.is_authenticated_page(offers))
+        self.assertIn('combobox "Quick filters"', activity)
+        clicks = [
+            args["ref"]
+            for name, args in browser.calls
+            if name == "act" and args.get("kind") == "click"
+        ]
+        self.assertEqual(clicks, ["e2", "e3"])
+
     LOGIN = "https://authentication.td.com/uap-ui/"
     FORM = '- textbox "Username or Access Card" [ref=e1]\n- textbox "Password" [ref=e2]'
 
