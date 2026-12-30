@@ -1,6 +1,7 @@
 """TFSA and RRSP contributions from Wealthsimple's activity CSV export."""
 
 import csv
+import logging
 from collections import Counter
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -10,6 +11,7 @@ from typing import NamedTuple
 # A 12-month export holds only part of 2025, so earlier years stay out.
 FIRST_TAX_YEAR = 2026
 PLANS = ("TFSA", "RRSP")
+logger = logging.getLogger(__name__)
 REQUIRED_COLUMNS = (
     "effective_date",
     "account_id",
@@ -50,6 +52,7 @@ def tax_year(plan: str, day: date) -> int:
 def parse_export(path: Path) -> list[Contribution]:
     contributions = []
     seen: Counter[tuple] = Counter()
+    skipped: Counter[int] = Counter()
     with path.open(newline="", encoding="utf-8-sig") as source:
         reader = csv.DictReader(source)
         missing = set(REQUIRED_COLUMNS) - set(reader.fieldnames or ())
@@ -84,12 +87,20 @@ def parse_export(path: Path) -> list[Contribution]:
                 )
             year = tax_year(plan, day)
             if year < FIRST_TAX_YEAR:
+                skipped[year] += 1
                 continue
             key = (day, plan, row["account_id"], amount)
             seen[key] += 1
             contributions.append(
                 Contribution(day, plan, row["account_id"], year, amount, seen[key])
             )
+    if skipped:
+        logger.warning(
+            "%d contribution(s) belong to tax years before %s and are not loaded: %s",
+            sum(skipped.values()),
+            FIRST_TAX_YEAR,
+            ", ".join(f"{year}: {count}" for year, count in sorted(skipped.items())),
+        )
     return contributions
 
 

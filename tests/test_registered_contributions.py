@@ -104,7 +104,26 @@ class TestParseExport(unittest.TestCase):
         self.assertEqual(rows, [])
 
     def test_rows_before_first_tax_year_are_dropped(self):
-        self.assertEqual(self.parse(movement("100", effective_date="2025-12-30")), [])
+        with self.assertLogs("services.registered_contributions", "WARNING") as logs:
+            self.assertEqual(
+                self.parse(movement("100", effective_date="2025-12-30")), []
+            )
+        self.assertIn(
+            "1 contribution(s) belong to tax years before 2026", logs.output[0]
+        )
+        self.assertIn("2025: 1", logs.output[0])
+
+    def test_early_rrsp_counts_for_previous_year_and_warns(self):
+        with self.assertLogs("services.registered_contributions", "WARNING") as logs:
+            rows = self.parse(
+                movement("100", account_type="RRSP", effective_date="2026-01-15"),
+                movement("200", effective_date="2026-05-01"),
+            )
+        self.assertEqual(len(rows), 1)
+        self.assertIn(
+            "1 contribution(s) belong to tax years before 2026", logs.output[0]
+        )
+        self.assertIn("2025: 1", logs.output[0])
 
     def test_unknown_movement_stops(self):
         with self.assertRaisesRegex(RuntimeError, "WIRE"):
