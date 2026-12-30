@@ -448,6 +448,11 @@ async def authenticate(
     raise InteractiveChallengeError("Simplii did not complete sign-in unattended")
 
 
+def _account_options_ready(snapshot: str) -> bool:
+    found = find_control(snapshot, (ACCOUNT_FIELD,), ("combobox",))
+    return found is not None and bool(options_of(snapshot, found[1]))
+
+
 async def open_download_page(session: BrowserOSSession, page: int, current: str) -> str:
     """Open the export form from the accounts page's Download Transactions menu."""
     menu_ref = require_control(
@@ -460,9 +465,7 @@ async def open_download_page(session: BrowserOSSession, page: int, current: str)
     return await wait_for(
         session,
         page,
-        lambda snapshot: (
-            find_control(snapshot, (ACCOUNT_FIELD,), ("combobox",)) is not None
-        ),
+        _account_options_ready,
         "the download account list",
     )
 

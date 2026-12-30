@@ -110,6 +110,17 @@ class TestBrowserOSCommon(unittest.TestCase):
 
         run.assert_not_called()
 
+    def test_displayed_value_reads_nested_text_child(self):
+        inline = '- textbox "X" [ref=e1]: "09/12/2026"'
+        nested = (
+            '  - textbox "From (DD/MM/YYYY)" [ref=e2]:\n'
+            "    - text: 09/12/2026\n"
+            '  - button "From" [ref=e3]'
+        )
+        self.assertEqual(common.displayed_value(inline, "e1"), "09/12/2026")
+        self.assertEqual(common.displayed_value(nested, "e2"), "09/12/2026")
+        self.assertIsNone(common.displayed_value(nested, "e3"))
+
     def test_response_text_never_requires_browseros_response_shape(self):
         self.assertEqual(
             common.response_text([{"text": "opened page 3"}]), "opened page 3"
