@@ -679,7 +679,23 @@ def find_control(
 
 def displayed_value(current: str, ref: str) -> str | None:
     match = re.search(rf'\[ref={re.escape(ref)}\]:\s*"([^"]*)"', current)
-    return match.group(1) if match else None
+    if match:
+        return match.group(1)
+    # Some pages nest the value as a child text node under the control line
+    # instead of reporting it inline (Simplii's date textboxes do).
+    lines = current.splitlines()
+    for index, line in enumerate(lines):
+        if f"[ref={ref}]" not in line:
+            continue
+        indent = len(line) - len(line.lstrip())
+        for child in lines[index + 1 :]:
+            if child.strip() and len(child) - len(child.lstrip()) <= indent:
+                break
+            text = re.match(r"\s*- text:\s*(.+)$", child)
+            if text:
+                return text.group(1).strip()
+        break
+    return None
 
 
 def state_of(
