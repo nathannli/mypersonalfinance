@@ -38,7 +38,7 @@ BACKUP = Path(os.environ.get("MPF_GOLD_BACKUP", "/tmp/gold-before-rebind.json"))
 
 DATABASES = {
     "finance": (MyFinanceDB, "subcategory_id"),
-    "parents_finance": (ParentsFinanceDB, "category_id"),
+    "parents_finance": (ParentsFinanceDB, "subcategory_id"),
 }
 
 
