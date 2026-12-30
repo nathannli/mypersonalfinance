@@ -215,6 +215,14 @@ async def complete_trust_device(
 
 
 async def complete_sms_mfa(session: BrowserOSSession, page: int, delivery: str) -> None:
+    delivery_lower = delivery.lower()
+    has_textbox = "textbox" in delivery_lower
+    looks_like_code_entry = has_textbox and "radio" not in delivery_lower
+    if looks_like_code_entry:
+        requested_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        code = await asyncio.to_thread(wait_for_amex_sms_code, requested_at)
+        await submit_sms_code(session, page, code)
+        return
     await click(session, page, first_ref_for_role(delivery, "radio"))
     requested_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await click(session, page, ref_for(delivery, "button", "Continue"))
