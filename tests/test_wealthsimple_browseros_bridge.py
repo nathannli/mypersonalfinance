@@ -431,18 +431,18 @@ class FakeWealthsimple(ScriptedBrowserOS):
         self.clicked = set()
 
     def checked(self):
+        boxes = {ref for ref, _ in self.BOXES}
         return [
             args["ref"]
             for name, args in self.calls
-            if name == "act" and args["kind"] == "check"
+            if name == "act" and args["kind"] == "click" and args["ref"] in boxes
         ]
 
     def body(self):
         if self.url.endswith("/app/home"):
-            link = "https://my.wealthsimple.com/app/account-details"
-            body = f'- link "TFSA $1.00" [ref=e2] [url="{link}/tfsa-abc"]\n'
+            body = '- link "TFSA" [ref=e2]\n'
             if "e3" in self.clicked:
-                return body + f'- link "RRSP $1.00" [ref=e4] [url="{link}/rrsp-abc"]'
+                return body + '- link "RRSP" [ref=e4]'
             return body + '- button "RRSP 2 accounts" [collapsed] [ref=e3]'
         if "/account-details/" in self.url:
             plan = self.url.split("/")[-1][:4].upper()
@@ -478,6 +478,9 @@ class FakeWealthsimple(ScriptedBrowserOS):
             self.clicked = {"e3"} & self.clicked
         if tool_name == "act" and arguments["kind"] == "click":
             self.clicked.add(arguments["ref"])
+            plan = {"e2": "tfsa", "e4": "rrsp"}.get(arguments["ref"])
+            if plan:
+                self.url = f"https://my.wealthsimple.com/app/account-details/{plan}-abc"
         if tool_name == "snapshot":
             return page(self.url, self.body())
         if tool_name == "download":
@@ -529,11 +532,11 @@ class TestRunContributionsExport(unittest.TestCase):
     def test_expands_collapsed_plan(self):
         fake = FakeWealthsimple(self.export)
 
-        self.run_export(fake)
+        _, totals = self.run_export(fake)
 
-        visited = [args["url"] for name, args in fake.calls if name == "navigate"]
         self.assertIn("e3", fake.clicks())
-        self.assertTrue(any(url.endswith("/rrsp-abc") for url in visited))
+        self.assertIn("e4", fake.clicks())
+        self.assertIn("RRSP", totals)
 
     def test_expired_session_logs_in_after_the_late_redirect(self):
         class ExpiredSession(FakeWealthsimple):
