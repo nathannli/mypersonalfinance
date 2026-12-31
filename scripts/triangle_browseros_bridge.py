@@ -193,10 +193,14 @@ def periods_to_fetch(options: list[str], since: date, until: date) -> list[str]:
     return chosen
 
 
+def _is_period_box(line: str) -> bool:
+    return bool(re.search(rf'combobox "{re.escape(PERIOD_BOX)}"', line, re.IGNORECASE))
+
+
 def period_options(current: str) -> list[str]:
     lines = current.splitlines()
     for index, line in enumerate(lines):
-        if f'combobox "{PERIOD_BOX}"' in line:
+        if _is_period_box(line):
             indent = len(line) - len(line.lstrip())
             names = []
             for child in lines[index + 1 :]:
@@ -210,7 +214,9 @@ def period_options(current: str) -> list[str]:
 
 
 def selected_period(current: str) -> str | None:
-    match = re.search(rf'combobox "{PERIOD_BOX}"[^\n]*: "([^"]*)"', current)
+    match = re.search(
+        rf'combobox "{re.escape(PERIOD_BOX)}"[^\n]*: "([^"]*)"', current, re.IGNORECASE
+    )
     return match.group(1).strip() if match else None
 
 
@@ -233,7 +239,7 @@ async def export_activity(
     current = await wait_for(
         session,
         page,
-        lambda c: PERIOD_BOX in c and len(period_options(c)) > 1,
+        lambda c: PERIOD_BOX.lower() in c.lower() and len(period_options(c)) > 1,
         "statement periods",
     )
     exports = []
@@ -282,7 +288,10 @@ async def export_activity(
 
 def find_enabled_download(current: str) -> str | None:
     for line in current.splitlines():
-        if re.match(r'^\s*- button "DOWNLOAD *"', line) and "[disabled]" not in line:
+        if (
+            re.match(r'^\s*- button "DOWNLOAD *"', line, re.IGNORECASE)
+            and "[disabled]" not in line
+        ):
             return re.search(r"\[ref=(e\d+)\]", line).group(1)
     return None
 
