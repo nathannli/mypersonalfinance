@@ -26,12 +26,12 @@ def details(selected="Current", disabled=True):
     return page(
         DETAILS,
         '- tab "Transactions" [ref=e1]\n'
-        f'    - combobox "STATEMENT PERIOD" [collapsed] [ref=e2]: "{selected}"\n'
+        f'    - combobox "Statement Period" [collapsed] [ref=e2]: "{selected}"\n'
         "      - MenuListPopup\n"
         f"{options}\n"
         '    - combobox "TYPE OF TRANSACTIONS" [collapsed] [ref=e3]: "All"\n'
-        '      - combobox "DOWNLOAD TYPE:" [collapsed] [ref=e4]: "Download type:"\n'
-        f'      - button "DOWNLOAD "{state} [ref=e5]',  # live name has a trailing space
+        '      - combobox "Download type:" [collapsed] [ref=e4]: "Download type:"\n'
+        f'      - button "download"{state} [ref=e5]',  # live name has a trailing space
     )
 
 
