@@ -8,8 +8,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import NamedTuple
 
-# A 12-month export holds only part of 2025, so earlier years stay out.
-FIRST_TAX_YEAR = 2026
+# Exports start on 2025-01-01, so 2025 is the oldest complete tax year.
+FIRST_TAX_YEAR = 2025
 PLANS = ("TFSA", "RRSP")
 logger = logging.getLogger(__name__)
 REQUIRED_COLUMNS = (
@@ -30,6 +30,7 @@ class Contribution(NamedTuple):
     tax_year: int
     amount: Decimal
     seq: int
+    account_name: str | None = None
 
 
 class DisplayedTotal(NamedTuple):
@@ -89,10 +90,13 @@ def parse_export(path: Path) -> list[Contribution]:
             if year < FIRST_TAX_YEAR:
                 skipped[year] += 1
                 continue
+            account_name = (row.get("account_name") or "").strip() or None
             key = (day, plan, row["account_id"], amount)
             seen[key] += 1
             contributions.append(
-                Contribution(day, plan, row["account_id"], year, amount, seen[key])
+                Contribution(
+                    day, plan, row["account_id"], year, amount, seen[key], account_name
+                )
             )
     if skipped:
         logger.warning(

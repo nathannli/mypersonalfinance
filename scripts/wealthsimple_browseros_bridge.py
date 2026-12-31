@@ -527,9 +527,19 @@ def registered_boxes(current: str) -> list[str]:
 
 
 async def export_activities(
-    session: BrowserOSSession, page: int, workdir: Path
+    session: BrowserOSSession,
+    page: int,
+    workdir: Path,
+    *,
+    start_date: date | None = None,
+    end_date: date | None = None,
 ) -> Path:
     await session.call("navigate", {"page": page, "url": account_url("app/activity")})
+
+    if (start_date is None) != (end_date is None):
+        raise RuntimeError("A custom export period needs both a start and an end date")
+    if start_date is not None and start_date > end_date:
+        raise RuntimeError("The export period start date is after its end date")
 
     async def click_button(name: str) -> None:
         current = await wait_until(
@@ -538,11 +548,58 @@ async def export_activities(
         await click(session, page, button_ref(current, name))
 
     await click_button("Download activities")
-    for name, role in (("Select period", "combobox"), ("Last 12 months", "option")):
+    if start_date is None:
+        for name, role in (
+            ("Select period", "combobox"),
+            ("Last 12 months", "option"),
+        ):
+            current = await wait_until(
+                session, page, lambda c: control_named(c, name, (role,)), name
+            )
+            await click(session, page, control_named(current, name, (role,)))
+    else:
         current = await wait_until(
-            session, page, lambda c: control_named(c, name, (role,)), name
+            session,
+            page,
+            lambda c: control_named(c, "Select period", ("combobox",)),
+            "Select period",
         )
-        await click(session, page, control_named(current, name, (role,)))
+        await click(
+            session, page, control_named(current, "Select period", ("combobox",))
+        )
+        current = await wait_until(
+            session,
+            page,
+            lambda c: control_named(c, "Custom period", ("option",)),
+            "Custom period",
+        )
+        await click(session, page, control_named(current, "Custom period", ("option",)))
+        current = await wait_until(
+            session,
+            page,
+            lambda c: (
+                control_named(c, "Start date", ("textbox",))
+                and control_named(c, "End date", ("textbox",))
+            ),
+            "custom period dates",
+        )
+        await session.call(
+            "act",
+            {
+                "page": page,
+                "kind": "fill",
+                "fields": [
+                    {
+                        "ref": control_named(current, "Start date", ("textbox",)),
+                        "value": start_date.isoformat(),
+                    },
+                    {
+                        "ref": control_named(current, "End date", ("textbox",)),
+                        "value": end_date.isoformat(),
+                    },
+                ],
+            },
+        )
     await click_button("Next")
     current = await wait_until(
         session,
@@ -581,6 +638,8 @@ async def run_contributions_export(
     password: str,
     totp_secret: str,
     *,
+    start_date: date | None = None,
+    end_date: date | None = None,
     session_factory: BrowserOSSessionFactory = FastMCPBrowserOSSession,
 ) -> tuple[Path, dict[str, DisplayedTotal]]:
     """Export registered activity; the caller owns the file and its folder."""
@@ -608,7 +667,16 @@ async def run_contributions_export(
         totals = {
             plan: await read_displayed_total(session, page, plan) for plan in PLANS
         }
-        return await export_activities(session, page, workdir), totals
+        return (
+            await export_activities(
+                session,
+                page,
+                workdir,
+                start_date=start_date,
+                end_date=end_date,
+            ),
+            totals,
+        )
 
 
 def write_csv(rows: list[dict[str, str]], destination: Path) -> Path:

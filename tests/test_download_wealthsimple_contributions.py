@@ -60,6 +60,38 @@ class TestRun(unittest.TestCase):
         export.assert_not_called()
         self.assertEqual(self.target.read_text(encoding="utf-8"), "old")
 
+    def test_exports_from_first_tax_year_through_today(self, _credentials):
+        total = DisplayedTotal(Decimal("150"), date(2026, 1, 1), date(2026, 12, 31))
+        export = AsyncMock(return_value=(self.raw, {"TFSA": total}))
+        with patch.object(downloader, "run_contributions_export", export):
+            downloader.run(self.output)
+
+        export.assert_awaited_once_with(
+            "e",
+            "p",
+            "t",
+            start_date=date(2025, 1, 1),
+            end_date=date.today(),
+        )
+
+    def test_start_year_sets_the_export_start_date(self, _credentials):
+        total = DisplayedTotal(Decimal("150"), date(2026, 1, 1), date(2026, 12, 31))
+        export = AsyncMock(return_value=(self.raw, {"TFSA": total}))
+        with patch.object(downloader, "run_contributions_export", export):
+            downloader.run(self.output, 2026)
+
+        export.assert_awaited_once_with(
+            "e",
+            "p",
+            "t",
+            start_date=date(2026, 1, 1),
+            end_date=date.today(),
+        )
+
+    def test_start_year_before_2025_is_refused(self, _credentials):
+        with self.assertRaisesRegex(ValueError, "before 2025"):
+            downloader.run(self.output, 2024)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -106,24 +106,53 @@ class TestParseExport(unittest.TestCase):
     def test_rows_before_first_tax_year_are_dropped(self):
         with self.assertLogs("services.registered_contributions", "WARNING") as logs:
             self.assertEqual(
-                self.parse(movement("100", effective_date="2025-12-30")), []
+                self.parse(movement("100", effective_date="2024-12-30")), []
             )
         self.assertIn(
-            "1 contribution(s) belong to tax years before 2026", logs.output[0]
+            "1 contribution(s) belong to tax years before 2025", logs.output[0]
         )
-        self.assertIn("2025: 1", logs.output[0])
+        self.assertIn("2024: 1", logs.output[0])
 
     def test_early_rrsp_counts_for_previous_year_and_warns(self):
         with self.assertLogs("services.registered_contributions", "WARNING") as logs:
             rows = self.parse(
-                movement("100", account_type="RRSP", effective_date="2026-01-15"),
+                movement("100", account_type="RRSP", effective_date="2025-01-15"),
                 movement("200", effective_date="2026-05-01"),
             )
         self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].tax_year, 2026)
         self.assertIn(
-            "1 contribution(s) belong to tax years before 2026", logs.output[0]
+            "1 contribution(s) belong to tax years before 2025", logs.output[0]
         )
-        self.assertIn("2025: 1", logs.output[0])
+        self.assertIn("2024: 1", logs.output[0])
+
+    def test_complete_2025_export_keeps_2025_and_early_2026_rrsp(self):
+        with self.assertNoLogs("services.registered_contributions", "WARNING"):
+            rows = self.parse(
+                movement("100", effective_date="2025-12-30"),
+                movement("150", account_type="RRSP", effective_date="2026-03-02"),
+                movement("25", account_type="RRSP", effective_date="2026-03-03"),
+                movement("50", effective_date="2026-06-01"),
+            )
+        self.assertEqual(
+            [(row.tax_year, row.amount) for row in rows],
+            [
+                (2025, Decimal("100")),
+                (2025, Decimal("150")),
+                (2026, Decimal("25")),
+                (2026, Decimal("50")),
+            ],
+        )
+
+    def test_account_name_is_kept_when_present(self):
+        rows = self.parse(
+            movement("100", account_name="Automated Investing TFSA"),
+            movement("50", account_name=""),
+        )
+
+        self.assertEqual(
+            [row.account_name for row in rows], ["Automated Investing TFSA", None]
+        )
 
     def test_unknown_movement_stops(self):
         with self.assertRaisesRegex(RuntimeError, "WIRE"):

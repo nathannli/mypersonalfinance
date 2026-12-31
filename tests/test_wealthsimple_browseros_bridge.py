@@ -429,6 +429,8 @@ class FakeWealthsimple(ScriptedBrowserOS):
         self.tiles = tiles
         self.url = ""
         self.clicked = set()
+        self.start_date = ""
+        self.end_date = ""
 
     def checked(self):
         boxes = {ref for ref, _ in self.BOXES}
@@ -464,8 +466,16 @@ class FakeWealthsimple(ScriptedBrowserOS):
         if "e10" not in self.clicked:
             return '- button "Download activities" [ref=e10]'
         body = '- combobox "Select period" [ref=e11]: "Select period Last 3 months"\n'
-        if "e11" in self.clicked and "e12" not in self.clicked:
-            body += '  - option "Last 12 months" [ref=e12]\n'
+        if "e11" in self.clicked:
+            if "e12" not in self.clicked:
+                body += '  - option "Last 12 months" [ref=e12]\n'
+            if "e16" not in self.clicked:
+                body += '  - option "Custom period" [ref=e16]\n'
+        if "e16" in self.clicked:
+            body += (
+                f'- textbox "Start date" [ref=e17]: "{self.start_date}"\n'
+                f'- textbox "End date" [ref=e18]: "{self.end_date}"\n'
+            )
         return body + '- button "Next" [ref=e13]'
 
     async def call(self, tool_name, arguments, *, timeout=None):
@@ -481,6 +491,12 @@ class FakeWealthsimple(ScriptedBrowserOS):
             plan = {"e2": "tfsa", "e4": "rrsp"}.get(arguments["ref"])
             if plan:
                 self.url = f"https://my.wealthsimple.com/app/account-details/{plan}-abc"
+        if tool_name == "act" and arguments["kind"] == "fill":
+            for field in arguments["fields"]:
+                if field["ref"] == "e17":
+                    self.start_date = field["value"]
+                if field["ref"] == "e18":
+                    self.end_date = field["value"]
         if tool_name == "snapshot":
             return page(self.url, self.body())
         if tool_name == "download":
@@ -502,10 +518,14 @@ class TestRunContributionsExport(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def run_export(self, fake):
+    def run_export(self, fake, **kwargs):
         saved, totals = asyncio.run(
             bridge.run_contributions_export(
-                "me@example.com", "pw", "GEZDGNBV", session_factory=lambda _: fake
+                "me@example.com",
+                "pw",
+                "GEZDGNBV",
+                session_factory=lambda _: fake,
+                **kwargs,
             )
         )
         self.addCleanup(saved.parent.rmdir)
@@ -528,6 +548,32 @@ class TestRunContributionsExport(unittest.TestCase):
         self.run_export(fake)
 
         self.assertEqual(fake.checked(), ["e30", "e40"])
+
+    def test_custom_period_fills_start_and_end_dates(self):
+        fake = FakeWealthsimple(self.export)
+
+        self.run_export(
+            fake,
+            start_date=date(2025, 1, 1),
+            end_date=date(2026, 12, 31),
+        )
+
+        self.assertIn("e16", fake.clicked)
+        self.assertNotIn("e12", fake.clicked)
+        self.assertEqual(fake.start_date, "2025-01-01")
+        self.assertEqual(fake.end_date, "2026-12-31")
+        fill_calls = [
+            args
+            for name, args in fake.calls
+            if name == "act" and args["kind"] == "fill"
+        ]
+        self.assertEqual(
+            fill_calls[-1]["fields"],
+            [
+                {"ref": "e17", "value": "2025-01-01"},
+                {"ref": "e18", "value": "2026-12-31"},
+            ],
+        )
 
     def test_expands_collapsed_plan(self):
         fake = FakeWealthsimple(self.export)

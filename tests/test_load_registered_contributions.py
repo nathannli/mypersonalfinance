@@ -15,8 +15,15 @@ from utils.repo_paths import repo_root
 DDL_FILES = ("registered_contributions", "contribution_room", "contribution_status")
 
 
-def row(amount="100", *, day=date(2026, 5, 1), year=2026, seq=1):
-    return Contribution(day, "TFSA", "ACCT1", year, Decimal(amount), seq)
+def row(
+    amount="100",
+    *,
+    day=date(2026, 5, 1),
+    year=2026,
+    seq=1,
+    account_name=None,
+):
+    return Contribution(day, "TFSA", "ACCT1", year, Decimal(amount), seq, account_name)
 
 
 @unittest.skipUnless(
@@ -44,6 +51,14 @@ class TestLoad(unittest.TestCase):
             "SELECT room, contributed, remaining FROM contribution_status"
         ).fetchall()
 
+    def names(self):
+        return [
+            stored[0]
+            for stored in self.conn.execute(
+                "SELECT account_name FROM registered_contributions ORDER BY date, seq"
+            ).fetchall()
+        ]
+
     def add_room(self, room):
         self.conn.execute(
             "INSERT INTO contribution_room VALUES ('TFSA', 2026, %s)", (room,)
@@ -65,6 +80,16 @@ class TestLoad(unittest.TestCase):
         load(self.conn, [row(year=2027)])
 
         self.assertEqual([stored[2] for stored in self.stored()], [2027])
+
+    def test_account_name_is_stored_and_updated(self):
+        load(self.conn, [row(account_name="Automated Investing TFSA")])
+        self.assertEqual(self.names(), ["Automated Investing TFSA"])
+
+        load(self.conn, [row(account_name="Renamed TFSA")])
+        self.assertEqual(self.names(), ["Renamed TFSA"])
+
+        load(self.conn, [row()])
+        self.assertEqual(self.names(), ["Renamed TFSA"])
 
     def test_remaining_subtracts_contributions(self):
         self.add_room(200)

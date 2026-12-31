@@ -355,12 +355,17 @@ uv run --frozen python -m scripts.download_wealthsimple_contributions \
   --output-dir ~/Downloads/wealthsimple
 ```
 
-It exports the last 12 months of activity for every open and closed TFSA and
-RRSP account, then compares the deposits with the contribution total Wealthsimple
-shows for each plan. It saves `ws-contributions-<today>.csv` only when both match
-to the cent, and prints the loader command. It never connects to PostgreSQL.
-Deposits outside the dates of Wealthsimple's total, such as last year's TFSA
-deposits in January, are kept but not checked, and a warning counts them.
+It exports activity from January 1 of the start year through today for every open
+and closed TFSA and RRSP account, using Wealthsimple's custom period. The start
+year defaults to 2025, the oldest complete tax year; `--start-year` can move it
+later. It then compares the deposits in Wealthsimple's current contribution
+window with the total the site shows for each plan. It saves
+`ws-contributions-<today>.csv` only when both match to the cent, and prints the
+loader command. It never connects to PostgreSQL. Deposits outside the dates of
+Wealthsimple's total, such as 2025 deposits, are kept but not checked, and a
+warning counts them. An RRSP deposit made in the first 60 days of 2026 counts for
+2025; deposits in the first 60 days of 2025 belong to 2024 and are skipped because
+the export starts in 2025. Each deposit also keeps the export's `account_name`.
 
 Load the file into `finance`, then read the room left per plan and tax year:
 

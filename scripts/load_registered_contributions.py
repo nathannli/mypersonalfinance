@@ -33,11 +33,24 @@ def load(conn: psycopg.Connection, rows: list[Contribution]) -> None:
     with conn.cursor() as cur:
         cur.executemany(
             "INSERT INTO registered_contributions "
-            "(date, plan, account, tax_year, amount, seq) "
-            "VALUES (%s, %s, %s, %s, %s, %s) "
+            "(date, plan, account, account_name, tax_year, amount, seq) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s) "
             "ON CONFLICT (date, plan, account, amount, seq) "
-            "DO UPDATE SET tax_year = EXCLUDED.tax_year",
-            rows,
+            "DO UPDATE SET tax_year = EXCLUDED.tax_year, "
+            "account_name = COALESCE(EXCLUDED.account_name, "
+            "registered_contributions.account_name)",
+            [
+                (
+                    row.date,
+                    row.plan,
+                    row.account,
+                    row.account_name,
+                    row.tax_year,
+                    row.amount,
+                    row.seq,
+                )
+                for row in rows
+            ],
         )
 
 
