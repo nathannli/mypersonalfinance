@@ -423,7 +423,7 @@ class FakeWealthsimple(ScriptedBrowserOS):
         ("e41", "Hot · Chequing"),
     )
 
-    def __init__(self, export, *, tiles=("TFSA", "RRSP")):
+    def __init__(self, export, *, tiles=("TFSA", "RRSP", "FHSA")):
         super().__init__([ACTIVITY])
         self.export = export
         self.tiles = tiles
@@ -440,7 +440,7 @@ class FakeWealthsimple(ScriptedBrowserOS):
 
     def body(self):
         if self.url.endswith("/app/home"):
-            body = '- link "TFSA" [ref=e2]\n'
+            body = '- link "FHSA" [ref=e7]\n- link "TFSA" [ref=e2]\n'
             if "e3" in self.clicked:
                 return body + '- link "RRSP" [ref=e4]'
             return body + '- button "RRSP 2 accounts" [collapsed] [ref=e3]'
@@ -478,7 +478,7 @@ class FakeWealthsimple(ScriptedBrowserOS):
             self.clicked = {"e3"} & self.clicked
         if tool_name == "act" and arguments["kind"] == "click":
             self.clicked.add(arguments["ref"])
-            plan = {"e2": "tfsa", "e4": "rrsp"}.get(arguments["ref"])
+            plan = {"e2": "tfsa", "e4": "rrsp", "e7": "fhsa"}.get(arguments["ref"])
             if plan:
                 self.url = f"https://my.wealthsimple.com/app/account-details/{plan}-abc"
         if tool_name == "snapshot":
@@ -512,14 +512,14 @@ class TestRunContributionsExport(unittest.TestCase):
         self.addCleanup(saved.unlink)
         return saved, totals
 
-    def test_returns_export_and_both_totals(self):
+    def test_returns_export_and_all_totals(self):
         fake = FakeWealthsimple(self.export)
 
         saved, totals = self.run_export(fake)
 
         self.assertEqual(saved.read_text(encoding="utf-8"), "raw")
         self.assertFalse(self.export.exists())
-        self.assertEqual(set(totals), {"TFSA", "RRSP"})
+        self.assertEqual(set(totals), {"TFSA", "RRSP", "FHSA"})
         self.assertIn("e12", fake.clicks())
 
     def test_checks_open_and_closed_registered_accounts_only(self):
@@ -527,7 +527,7 @@ class TestRunContributionsExport(unittest.TestCase):
 
         self.run_export(fake)
 
-        self.assertEqual(fake.checked(), ["e30", "e40"])
+        self.assertEqual(fake.checked(), ["e30", "e31", "e40"])
 
     def test_expands_collapsed_plan(self):
         fake = FakeWealthsimple(self.export)
@@ -571,7 +571,7 @@ class TestRunContributionsExport(unittest.TestCase):
 
         _, totals = self.run_export(SlowAccountPage(self.export))
 
-        self.assertEqual(set(totals), {"TFSA", "RRSP"})
+        self.assertEqual(set(totals), {"TFSA", "RRSP", "FHSA"})
 
     def test_missing_tile_closes_tab(self):
         fake = FakeWealthsimple(self.export, tiles=("TFSA",))

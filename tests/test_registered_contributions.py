@@ -97,11 +97,20 @@ class TestParseExport(unittest.TestCase):
 
     def test_other_accounts_and_trades_are_ignored(self):
         rows = self.parse(
-            movement("100", account_type="FHSA"),
+            movement("100", account_type="RESP"),
             movement("100", activity_type="Trade", activity_sub_type="SELL"),
         )
 
         self.assertEqual(rows, [])
+
+    def test_fhsa_keeps_history_and_uses_calendar_years(self):
+        rows = self.parse(
+            movement("100", account_type="FHSA", effective_date="2025-12-31"),
+            movement("50", account_type="FHSA", effective_date="2026-01-01"),
+        )
+
+        self.assertEqual([row.tax_year for row in rows], [2025, 2026])
+        self.assertEqual(reconcile(rows, {"FHSA": total("50")}), rows[:1])
 
     def test_rows_before_first_tax_year_are_dropped(self):
         with self.assertLogs("services.registered_contributions", "WARNING") as logs:

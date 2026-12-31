@@ -1,4 +1,4 @@
-"""TFSA and RRSP contributions from Wealthsimple's activity CSV export."""
+"""TFSA, RRSP and FHSA contributions from Wealthsimple's activity CSV export."""
 
 import csv
 import logging
@@ -8,9 +8,9 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import NamedTuple
 
-# A 12-month export holds only part of 2025, so earlier years stay out.
+# TFSA and RRSP start with the first complete year. FHSA needs lifetime history.
 FIRST_TAX_YEAR = 2026
-PLANS = ("TFSA", "RRSP")
+PLANS = ("TFSA", "RRSP", "FHSA")
 logger = logging.getLogger(__name__)
 REQUIRED_COLUMNS = (
     "effective_date",
@@ -86,7 +86,7 @@ def parse_export(path: Path) -> list[Contribution]:
                     f"{sub_type} in {row['currency']}"
                 )
             year = tax_year(plan, day)
-            if year < FIRST_TAX_YEAR:
+            if plan != "FHSA" and year < FIRST_TAX_YEAR:
                 skipped[year] += 1
                 continue
             key = (day, plan, row["account_id"], amount)
