@@ -67,15 +67,26 @@ class TestParseExport(unittest.TestCase):
             return parse_export(path)
 
     def test_closed_and_open_accounts_count(self):
-        rows = self.parse(movement("100"), movement("50", account_id="ACCT2"))
+        rows = self.parse(
+            movement("100", account_name="Automated Investing TFSA"),
+            movement("50", account_id="ACCT2"),
+        )
 
         self.assertEqual(
             rows,
             [
                 Contribution(
-                    date(2026, 5, 1), "TFSA", "ACCT1", 2026, Decimal("100"), 1
+                    date(2026, 5, 1),
+                    "TFSA",
+                    "ACCT1",
+                    2026,
+                    Decimal("100"),
+                    1,
+                    "Automated Investing TFSA",
                 ),
-                Contribution(date(2026, 5, 1), "TFSA", "ACCT2", 2026, Decimal("50"), 1),
+                Contribution(
+                    date(2026, 5, 1), "TFSA", "ACCT2", 2026, Decimal("50"), 1, None
+                ),
             ],
         )
 

@@ -30,6 +30,7 @@ class Contribution(NamedTuple):
     tax_year: int
     amount: Decimal
     seq: int
+    account_name: str | None = None
 
 
 class DisplayedTotal(NamedTuple):
@@ -91,8 +92,17 @@ def parse_export(path: Path) -> list[Contribution]:
                 continue
             key = (day, plan, row["account_id"], amount)
             seen[key] += 1
+            account_name = (row.get("account_name") or "").strip() or None
             contributions.append(
-                Contribution(day, plan, row["account_id"], year, amount, seen[key])
+                Contribution(
+                    day,
+                    plan,
+                    row["account_id"],
+                    year,
+                    amount,
+                    seen[key],
+                    account_name,
+                )
             )
     if skipped:
         logger.warning(

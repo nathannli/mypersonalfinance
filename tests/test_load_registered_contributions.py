@@ -15,8 +15,8 @@ from utils.repo_paths import repo_root
 DDL_FILES = ("registered_contributions", "contribution_room", "contribution_status")
 
 
-def row(amount="100", *, day=date(2026, 5, 1), year=2026, seq=1):
-    return Contribution(day, "TFSA", "ACCT1", year, Decimal(amount), seq)
+def row(amount="100", *, day=date(2026, 5, 1), year=2026, seq=1, account_name=None):
+    return Contribution(day, "TFSA", "ACCT1", year, Decimal(amount), seq, account_name)
 
 
 @unittest.skipUnless(
@@ -43,7 +43,7 @@ class TestLoad(unittest.TestCase):
 
     def stored(self):
         return self.conn.execute(
-            "SELECT date, amount, tax_year, seq FROM registered_contributions "
+            "SELECT date, amount, tax_year, seq, account_name FROM registered_contributions "
             "ORDER BY date, seq"
         ).fetchall()
 
@@ -70,9 +70,12 @@ class TestLoad(unittest.TestCase):
 
     def test_changed_tax_year_updates_row(self):
         load(self.conn, [row()])
-        load(self.conn, [row(year=2027)])
+        load(self.conn, [row(year=2027, account_name="Automated Investing TFSA")])
 
-        self.assertEqual([stored[2] for stored in self.stored()], [2027])
+        self.assertEqual(
+            [(stored[2], stored[4]) for stored in self.stored()],
+            [(2027, "Automated Investing TFSA")],
+        )
 
     def test_remaining_subtracts_contributions(self):
         self.add_room(200)
