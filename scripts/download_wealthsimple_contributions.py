@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download Wealthsimple TFSA and RRSP contributions through BrowserOS neo."""
+"""Download Wealthsimple TFSA, RRSP and FHSA contributions through BrowserOS neo."""
 
 import argparse
 import asyncio

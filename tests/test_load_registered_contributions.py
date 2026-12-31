@@ -33,6 +33,14 @@ class TestLoad(unittest.TestCase):
             path = repo_root() / "ddl" / "finance" / f"{name}.sql"
             self.conn.execute(path.read_text(encoding="utf-8"))
 
+    def test_fhsa_room_and_repeated_deposit_load(self):
+        self.conn.execute("INSERT INTO contribution_room VALUES ('FHSA', 2025, 8000)")
+        deposit = row(day=date(2025, 1, 1), year=2025)._replace(plan="FHSA")
+        load(self.conn, [deposit])
+        load(self.conn, [deposit])
+
+        self.assertEqual(self.status(), [(8000, 100, 7900)])
+
     def stored(self):
         return self.conn.execute(
             "SELECT date, amount, tax_year, seq FROM registered_contributions "

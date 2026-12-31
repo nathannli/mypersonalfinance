@@ -348,16 +348,16 @@ Troubleshooting:
 
 ### registered contributions
 
-Download TFSA and RRSP contributions, using the same login:
+Download TFSA, RRSP and FHSA contributions, using the same login:
 
 ```sh
 uv run --frozen python -m scripts.download_wealthsimple_contributions \
   --output-dir ~/Downloads/wealthsimple
 ```
 
-It exports the last 12 months of activity for every open and closed TFSA and
-RRSP account, then compares the deposits with the contribution total Wealthsimple
-shows for each plan. It saves `ws-contributions-<today>.csv` only when both match
+It exports the last 12 months of activity for every open and closed TFSA, RRSP
+and FHSA account, then compares the deposits with the contribution total Wealthsimple
+shows for each plan. It saves `ws-contributions-<today>.csv` only when all match
 to the cent, and prints the loader command. It never connects to PostgreSQL.
 Deposits outside the dates of Wealthsimple's total, such as last year's TFSA
 deposits in January, are kept but not checked, and a warning counts them.
@@ -374,11 +374,16 @@ file lacks, the loader lists it by id and stops. Either the file is older than t
 last load, or a deposit bounced or changed and the listed row must be deleted.
 This check starts at the file's first contribution, so it misses an older bad row.
 
+FHSA deposits use the calendar year, including January and February. The loader
+keeps earlier FHSA deposits for lifetime tracking. To backfill beyond 12 months,
+use a reconciled export covering the entire period through the latest load across
+all three plans. The automatic download alone cannot recover older history.
+
 Once a year, enter the room that CRA My Account shows:
 
 ```sql
 INSERT INTO contribution_room (plan, tax_year, room)
-VALUES ('TFSA', 2030, 1000.00), ('RRSP', 2030, 2000.00)
+VALUES ('TFSA', 2030, 1000.00), ('RRSP', 2030, 2000.00), ('FHSA', 2030, 8000.00)
 ON CONFLICT (plan, tax_year) DO UPDATE SET room = EXCLUDED.room;
 ```
 

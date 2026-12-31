@@ -136,8 +136,14 @@ that, the database does not. An expense without rows there is not split. A repor
 by category must use the parts instead of the expense's own category.
 
 `finance` alone also has `registered_contributions`, `contribution_room` and the
-view `contribution_status`, for TFSA and RRSP room tracking. Their rows are
+view `contribution_status`, for TFSA, RRSP and FHSA room tracking. Their rows are
 personal, so the tracked files create them empty.
+
+For existing databases with TFSA/RRSP-only constraints, run the migration once.
+
+```sh
+psql -v ON_ERROR_STOP=1 -d finance -f scripts/one-time/enable_fhsa.sql
+```
 
 `parents_finance` holds 28 subcategory names under 10 top-level categories:
 20 inherited ids with clearer names, eight new names at ids 25-32, and two
