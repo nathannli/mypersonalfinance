@@ -81,15 +81,22 @@ class TestLoad(unittest.TestCase):
 
         self.assertEqual([stored[2] for stored in self.stored()], [2027])
 
-    def test_account_name_is_stored_and_updated(self):
+    def test_account_name_is_stored_and_kept_on_reload(self):
         load(self.conn, [row(account_name="Automated Investing TFSA")])
         self.assertEqual(self.names(), ["Automated Investing TFSA"])
 
-        load(self.conn, [row(account_name="Renamed TFSA")])
-        self.assertEqual(self.names(), ["Renamed TFSA"])
+        load(self.conn, [row(account_name="TFSA")])
+        self.assertEqual(self.names(), ["Automated Investing TFSA"])
 
         load(self.conn, [row()])
-        self.assertEqual(self.names(), ["Renamed TFSA"])
+        self.assertEqual(self.names(), ["Automated Investing TFSA"])
+
+    def test_missing_account_name_is_filled_on_reload(self):
+        load(self.conn, [row()])
+        self.assertEqual(self.names(), [None])
+
+        load(self.conn, [row(account_name="TFSA")])
+        self.assertEqual(self.names(), ["TFSA"])
 
     def test_remaining_subtracts_contributions(self):
         self.add_room(200)

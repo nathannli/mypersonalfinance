@@ -365,7 +365,9 @@ loader command. It never connects to PostgreSQL. Deposits outside the dates of
 Wealthsimple's total, such as 2025 deposits, are kept but not checked, and a
 warning counts them. An RRSP deposit made in the first 60 days of 2026 counts for
 2025; deposits in the first 60 days of 2025 belong to 2024 and are skipped because
-the export starts in 2025. Each deposit also keeps the export's `account_name`.
+the export starts in 2025. Each deposit stores the export's `account_name`. A
+reload fills a missing name but keeps an existing one, so a renamed or
+consolidated account label stays put.
 
 Load the file into `finance`, then read the room left per plan and tax year:
 

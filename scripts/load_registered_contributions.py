@@ -37,8 +37,8 @@ def load(conn: psycopg.Connection, rows: list[Contribution]) -> None:
             "VALUES (%s, %s, %s, %s, %s, %s, %s) "
             "ON CONFLICT (date, plan, account, amount, seq) "
             "DO UPDATE SET tax_year = EXCLUDED.tax_year, "
-            "account_name = COALESCE(EXCLUDED.account_name, "
-            "registered_contributions.account_name)",
+            "account_name = COALESCE(registered_contributions.account_name, "
+            "EXCLUDED.account_name)",
             [
                 (
                     row.date,
