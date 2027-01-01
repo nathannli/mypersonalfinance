@@ -8,8 +8,8 @@ CREATE TABLE IF NOT EXISTS subcategories (
     CONSTRAINT subcategories_expense_type_id_fkey FOREIGN KEY (expense_type_id) REFERENCES expense_type (id)
 );
 
--- Twenty ids kept their number and took a clearer name. Eight names are new
--- (25-32). Ids 15 (ApartmentRental) and 20 (Kitchen) were removed after their
+-- Twenty ids kept their number and took a clearer name. Eleven names are new
+-- (25-35). Ids 15 (ApartmentRental) and 20 (Kitchen) were removed after their
 -- rows moved, so the gaps at 6, 15, 16 and 20 stay: the ids are authoritative,
 -- every live expense points at one of these rows, and a densified re-seed
 -- would shift every id above a gap.
@@ -39,7 +39,10 @@ INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (27, '
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (28, 'Pharmacy & Health Products', 3, 2) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (29, 'Therapy & Fitness', 3, 2) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (30, 'Dental & Vision', 3, 2) ON CONFLICT DO NOTHING;
-INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (31, 'Car Insurance, Repairs & Fines', 4, 2) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (31, 'Car Repairs & Fines', 4, 2) ON CONFLICT DO NOTHING;
 INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (32, 'Transit & Parking', 4, 2) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (33, 'Auto Insurance', 4, 2) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (34, 'House Insurance', 1, 2) ON CONFLICT DO NOTHING;
+INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (35, 'Life Insurance', 3, 2) ON CONFLICT DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('subcategories', 'id'), (SELECT max(id) FROM subcategories));

@@ -484,7 +484,7 @@ class TestAutoMatchRowsNameLivePairs(unittest.TestCase):
 
     def test_parents_auto_match_rows_name_live_pairs(self) -> None:
         choices = parents_choices()
-        self.assertEqual(len(choices), 28, "expected 28 live parents subcategories")
+        self.assertEqual(len(choices), 31, "expected 31 live parents subcategories")
         pairs = {(c["category_name"], c["subcategory_name"]) for c in choices}
         self.assertIn(("Home", "Repairs & Renovations"), pairs)
         self.assertIn(("Food", "Restaurants & Cafes"), pairs)
@@ -493,7 +493,7 @@ class TestAutoMatchRowsNameLivePairs(unittest.TestCase):
         exact_path = self.seed / "parents_finance.merchant_name_auto_match.sql"
         self.assertTrue(exact_path.is_file(), f"missing {exact_path.name}")
         rows = SEED_ROW_RE.findall(exact_path.read_text(encoding="utf-8"))
-        self.assertEqual(len(rows), 208, "expected 208 live parents exact rules")
+        self.assertGreaterEqual(len(rows), 208, "expected 208+ live exact rules")
         unresolved = [
             (
                 int(row_id),

@@ -109,8 +109,8 @@ SELECT setval(pg_get_serial_sequence('<table>', 'id'), (SELECT max(id) FROM <tab
 ```
 
 `parents_finance.subcategories` also has live id gaps at 6, 15, 16 and 20.
-They are kept. 4607 live expenses reference 28 distinct `subcategory_id`
-values, and a densified 1..28 re-seed would shift every id above a gap —
+They are kept. 4650 live expenses reference 30 distinct `subcategory_id`
+values, and a densified 1..31 re-seed would shift every id above a gap —
 `Repairs & Renovations` (7) would become 6, and every one of those expenses
 would report the wrong subcategory with no constraint violated.
 
@@ -174,8 +174,8 @@ For existing databases with TFSA/RRSP-only constraints, run the migration once.
 psql -v ON_ERROR_STOP=1 -d finance -f scripts/one-time/enable_fhsa.sql
 ```
 
-`parents_finance` holds 28 subcategory names under 10 top-level categories:
-20 inherited ids with clearer names, eight new names at ids 25-32, and two
+`parents_finance` holds 31 subcategory names under 10 top-level categories:
+20 inherited ids with clearer names, eleven new names at ids 25-35, and two
 removed ids (15 and 20). The grouping is in
 `ddl/parents_finance/subcategories.sql`.
 
