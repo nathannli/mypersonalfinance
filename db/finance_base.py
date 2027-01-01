@@ -38,6 +38,7 @@ from services.transaction_categorization import (
     build_canonical_context,
     normalize_context_text,
 )
+from sources.registry import source_account_code
 
 
 class TwoLevelFinanceDB(PostgresDB):
@@ -190,7 +191,9 @@ class TwoLevelFinanceDB(PostgresDB):
         cost: float,
         choice: Mapping[str, object],
         resolution: Resolution,
+        source_account: str,
     ) -> TransactionOutcome:
+        source_account = source_account_code(source_account)
         category_id = choice["category_id"]
         subcategory_id = choice["subcategory_id"]
         if (
@@ -208,13 +211,79 @@ class TwoLevelFinanceDB(PostgresDB):
             return TransactionOutcome(TransactionStatus.IGNORED, resolution)
         if self._should_skip_insert(date, merchant, choice):
             return TransactionOutcome(TransactionStatus.DUPLICATE, resolution)
+        inserted_id = self._insert_expense_row(
+            date, merchant, cost, category_id, subcategory_id, source_account
+        )
+        if inserted_id is None:
+            return TransactionOutcome(TransactionStatus.DUPLICATE, resolution)
+        return TransactionOutcome(TransactionStatus.INSERTED, resolution)
+
+    def _insert_expense_row(
+        self,
+        date: date,
+        merchant: str,
+        cost: float,
+        category_id: int,
+        subcategory_id: int,
+        source_account: str,
+    ) -> int | None:
+        """Write one new expense and return its id, or None for a duplicate.
+
+        The NOT EXISTS guard skips a matching historical NULL-source row,
+        because the partial indexes cannot enforce a match against a known
+        source. The partial-index conflict clause absorbs concurrent inserts of
+        the same known source. The existing connection/cursor pattern lives
+        here locally because PostgresDB.insert discards results.
+        """
         query = (
             "insert into expenses "
-            "(date, merchant, cost, category_id, subcategory_id) "
-            "values (%s, %s, %s, %s, %s)"
+            "(date, merchant, cost, category_id, subcategory_id, source_account) "
+            "select %s, %s, %s, %s, %s, %s "
+            "where not exists ("
+            "select 1 from expenses where date = %s and merchant = %s "
+            "and cost = %s and source_account is null"
+            ") "
+            "on conflict (date, merchant, cost, source_account) "
+            "where source_account is not null "
+            "do nothing returning id"
         )
-        self.insert(query, (date, merchant, cost, category_id, subcategory_id))
-        return TransactionOutcome(TransactionStatus.INSERTED, resolution)
+        params = (
+            date,
+            merchant,
+            cost,
+            category_id,
+            subcategory_id,
+            source_account,
+            date,
+            merchant,
+            cost,
+        )
+        if self.config.debug:
+            print(f"{query=}")
+            print(f"{params=}")
+        with self.connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(query, params)
+                inserted = cur.fetchone()
+                conn.commit()
+        return inserted[0] if inserted else None
+
+    @staticmethod
+    def _expense_source(
+        card_type: str | None = None,
+        source: str | None = None,
+        source_account: str | None = None,
+    ) -> str | None:
+        """Resolve a supplied card type or source argument to a stored code."""
+        supplied = [
+            value for value in (card_type, source, source_account) if value is not None
+        ]
+        if not supplied:
+            return None
+        normalized = {source_account_code(value) for value in supplied}
+        if len(normalized) > 1:
+            raise ValueError("card_type and source disagree")
+        return normalized.pop()
 
     def insert_manual_transfer(
         self,
@@ -222,8 +291,15 @@ class TwoLevelFinanceDB(PostgresDB):
         merchant: str,
         cost: float,
         subcategory_id: int,
+        card_type: str | None = None,
+        *,
+        source: str | None = None,
+        source_account: str | None = None,
     ) -> TransactionOutcome:
         """Save the user's choice for one held row, without learning a rule."""
+        stored_source = self._expense_source(card_type, source, source_account)
+        if stored_source is None:
+            raise ValueError("card_type is required to save an expense source")
         if not needs_manual_context(
             normalize_context_text(merchant), self.database_name
         ):
@@ -242,9 +318,11 @@ class TwoLevelFinanceDB(PostgresDB):
         )
         if choice is None:
             raise ValueError(f"Unknown subcategory_id: {subcategory_id}")
-        if self.check_if_expense_exists(date, merchant, cost):
+        if self.check_if_expense_exists(date, merchant, cost, stored_source):
             return TransactionOutcome(TransactionStatus.DUPLICATE, Resolution.MANUAL)
-        return self._insert_choice(date, merchant, cost, choice, Resolution.MANUAL)
+        return self._insert_choice(
+            date, merchant, cost, choice, Resolution.MANUAL, stored_source
+        )
 
     def insert_expense(
         self,
@@ -255,8 +333,9 @@ class TwoLevelFinanceDB(PostgresDB):
         cc_category: str | None = None,
         categorizer: LlmCategorizer | None = None,
     ) -> TransactionOutcome:
+        source_account = source_account_code(card_type)
         print(f"Transaction on {date} at {merchant} for {cost}")
-        if self.check_if_expense_exists(date, merchant, cost):
+        if self.check_if_expense_exists(date, merchant, cost, source_account):
             return TransactionOutcome(TransactionStatus.DUPLICATE)
         if self._duplicate_before_matching(date, merchant):
             return TransactionOutcome(
@@ -282,7 +361,12 @@ class TwoLevelFinanceDB(PostgresDB):
         if deterministic.outcome is DeterministicOutcome.MATCHED:
             assert deterministic.choice is not None
             return self._insert_choice(
-                date, merchant, cost, deterministic.choice, Resolution.DETERMINISTIC
+                date,
+                merchant,
+                cost,
+                deterministic.choice,
+                Resolution.DETERMINISTIC,
+                source_account,
             )
 
         if needs_manual_context(normalize_context_text(merchant), self.database_name):
@@ -349,6 +433,7 @@ class TwoLevelFinanceDB(PostgresDB):
             packet,
             execution.decision,
             execution.source or categorizer,
+            source_account,
         )
 
     def get_auto_match_category(self, merchant: str) -> tuple[str, str] | None:
@@ -406,20 +491,77 @@ class TwoLevelFinanceDB(PostgresDB):
         params = tuple(filters.values())
         return len(self.select(query, params)) > 0
 
-    def check_if_expense_exists(self, date: date, merchant: str, cost: float) -> bool:
-        return self._check_exists(
-            "expenses", {"date": date, "merchant": merchant, "cost": cost}
-        )
+    def check_if_expense_exists(
+        self,
+        date: date,
+        merchant: str,
+        cost: float,
+        card_type: str | None = None,
+        *,
+        source: str | None = None,
+        source_account: str | None = None,
+    ) -> bool:
+        """Check for a matching expense key.
 
-    def get_expense_id(self, date: date, merchant: str, cost: float) -> int:
+        With a known source, a row matches when its source is that account or
+        historical NULL. Without one, any row with the key matches; callers
+        writing new rows always supply a known source.
         """
-        Get the id of an expense in the database.
+        stored_source = self._expense_source(card_type, source, source_account)
+        conditions = ["date = %s", "merchant = %s", "cost = %s"]
+        params: list[Any] = [date, merchant, cost]
+        if stored_source is not None:
+            conditions.append("(source_account = %s OR source_account IS NULL)")
+            params.append(stored_source)
+        query = "select id from expenses where " + " and ".join(conditions)
+        return len(self.select(query, tuple(params))) > 0
+
+    def get_expense_id(
+        self,
+        date: date,
+        merchant: str,
+        cost: float,
+        card_type: str | None = None,
+        *,
+        source: str | None = None,
+        source_account: str | None = None,
+        expense_id: int | None = None,
+    ) -> int:
+        """Get the id of an expense in the database.
+
+        An explicit expense_id wins. A known source matches that source or
+        historical NULL. Without either, the key must identify exactly one row;
+        several rows are ambiguous and raise rather than silently selecting one.
         """
-        query = (
-            "select id from expenses where date = %s and merchant = %s and cost = %s"
-        )
-        result = self.select(query, (date, merchant, cost))
-        return result[0][0]
+        if expense_id is not None:
+            if isinstance(expense_id, bool) or not isinstance(expense_id, int):
+                raise ValueError("expense_id must be an integer")
+            rows = self.select(
+                "select id from expenses where date = %s and merchant = %s "
+                "and cost = %s and id = %s",
+                (date, merchant, cost, expense_id),
+            )
+            if not rows:
+                raise ValueError(
+                    f"No expense {expense_id} for {date} {merchant} {cost}"
+                )
+            return expense_id
+        stored_source = self._expense_source(card_type, source, source_account)
+        conditions = ["date = %s", "merchant = %s", "cost = %s"]
+        params: list[Any] = [date, merchant, cost]
+        if stored_source is not None:
+            conditions.append("(source_account = %s OR source_account IS NULL)")
+            params.append(stored_source)
+        query = "select id from expenses where " + " and ".join(conditions)
+        rows = self.select(query, tuple(params))
+        if len(rows) != 1:
+            if not rows:
+                raise ValueError(f"No expense for {date} {merchant} {cost}")
+            raise ValueError(
+                f"Multiple expenses for {date} {merchant} {cost}; "
+                "supply the source account or an explicit expense ID"
+            )
+        return rows[0][0]
 
     def delete_expense(self, expense_id: int) -> None:
         """
@@ -438,6 +580,7 @@ class TwoLevelFinanceDB(PostgresDB):
         packet: ResearchPacket,
         decision: EnrichedDecision,
         categorizer: LlmCategorizer,
+        source_account: str,
     ) -> TransactionOutcome:
         """Map one validated enriched decision to exactly one outcome (V25)."""
         if isinstance(decision, EnrichedAbstain):
@@ -484,7 +627,12 @@ class TwoLevelFinanceDB(PostgresDB):
         # context, packet hash and choice. Every other selection stays shadow.
         if categorizer.can_write_enriched(context, packet, decision.choice_id):
             return self._insert_choice(
-                date, merchant, cost, authorized_choice, Resolution.LLM
+                date,
+                merchant,
+                cost,
+                authorized_choice,
+                Resolution.LLM,
+                source_account,
             )
         return TransactionOutcome(
             TransactionStatus.SHADOW,

@@ -15,6 +15,7 @@ from db.finance_base import TwoLevelFinanceDB
 from services.llm_categorizer import LlmCategorizer
 from services.transaction_categorization import TransactionStatus
 from services.transaction_loader import TransactionLoader
+from sources.registry import source_account_code
 from utils.processing_results import ProcessingResults
 
 
@@ -62,12 +63,13 @@ class TransactionProcessor:
             # Either already in the database before this run, or a genuine
             # repeat inside one file. Neither is a cross-file collision.
             return
-        date, merchant, cost = key
+        date, merchant, cost, source_account = key
         self._cross_file_duplicates.append(
             {
                 "date": date,
                 "merchant": merchant,
                 "cost": cost,
+                "source_account": source_account,
                 "file": file_name,
                 "first_seen_in": origin,
             }
@@ -89,6 +91,7 @@ class TransactionProcessor:
             Tuple of (typed outcome totals, unresolved row details, suggestion
             ids). Every processed row contributes exactly one typed outcome.
         """
+        source_account = source_account_code(card_type)
         totals = {status: 0 for status in TransactionStatus}
         unresolved_rows: list[dict] = []
         suggestion_ids: list[str] = []
@@ -98,10 +101,12 @@ class TransactionProcessor:
             merchant = row["merchant"]
             cost = row["cost"]
             cc_category = row["cc_category"]
-            key = (date, merchant, cost)
+            key = (date, merchant, cost, source_account)
 
             # Check if transaction already exists in expenses table
-            if self.database.check_if_expense_exists(date, merchant, cost):
+            if self.database.check_if_expense_exists(
+                date, merchant, cost, source_account
+            ):
                 totals[TransactionStatus.DUPLICATE] += 1
                 self._note_duplicate(key, file_name)
                 continue
@@ -117,8 +122,10 @@ class TransactionProcessor:
                 categorizer=self.categorizer,
             )
             totals[outcome.status] += 1
-            if outcome.status is not TransactionStatus.DUPLICATE:
+            if outcome.status is TransactionStatus.INSERTED:
                 self._record_row(key, file_name)
+            elif outcome.status is TransactionStatus.DUPLICATE:
+                self._note_duplicate(key, file_name)
             if outcome.status == TransactionStatus.SUGGESTED and outcome.suggestion_id:
                 suggestion_ids.append(outcome.suggestion_id)
             if outcome.status == TransactionStatus.UNRESOLVED:
@@ -150,6 +157,7 @@ class TransactionProcessor:
         Raises:
             Exception: If file processing fails
         """
+        source_account_code(card_type)
         # Load data
         if file_path is None:
             print(f"Loading {card_type} data from online source")
@@ -182,6 +190,7 @@ class TransactionProcessor:
         Returns:
             ProcessingResults object with processing summary
         """
+        source_account_code(card_type)
         results = ProcessingResults()
         # A processor can be reused, so per-run memory starts empty.
         self._inserted_rows = {}

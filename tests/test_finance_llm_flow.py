@@ -126,7 +126,7 @@ class FakeMyFinanceDB(MyFinanceDB):
         self.auto_match_insert_calls = []
         self._packet_resolver = resolver
 
-    def check_if_expense_exists(self, date, merchant, cost):
+    def check_if_expense_exists(self, date, merchant, cost, card_type=None):
         return self.exact_duplicate
 
     def check_if_reimbursement_expense_exists(self, date, merchant):
@@ -140,8 +140,13 @@ class FakeMyFinanceDB(MyFinanceDB):
             raise self.reference_error
         return self.reference
 
-    def insert(self, query, args):
-        self.insert_calls.append((query, args))
+    def _insert_expense_row(
+        self, date, merchant, cost, category_id, subcategory_id, source_account
+    ):
+        self.insert_calls.append(
+            (date, merchant, cost, category_id, subcategory_id, source_account)
+        )
+        return len(self.insert_calls)
 
     def insert_into_auto_match(self, merchant, category, subcategory):
         self.auto_match_insert_calls.append((merchant, category, subcategory))
@@ -177,7 +182,7 @@ class TaxonomyCountingFinanceDB(MyFinanceDB):
         self.insert_calls = []
         self._packet_resolver = resolver
 
-    def check_if_expense_exists(self, date, merchant, cost):
+    def check_if_expense_exists(self, date, merchant, cost, card_type=None):
         return self.exact_duplicate
 
     def check_if_reimbursement_expense_exists(self, date, merchant):
@@ -207,8 +212,13 @@ class TaxonomyCountingFinanceDB(MyFinanceDB):
     def get_auto_match_category(self, merchant):
         return self.reference
 
-    def insert(self, query, args):
-        self.insert_calls.append((query, args))
+    def _insert_expense_row(
+        self, date, merchant, cost, category_id, subcategory_id, source_account
+    ):
+        self.insert_calls.append(
+            (date, merchant, cost, category_id, subcategory_id, source_account)
+        )
+        return len(self.insert_calls)
 
 
 class TestFinanceDeterministicFlow(unittest.TestCase):
@@ -239,7 +249,7 @@ class TestFinanceDeterministicFlow(unittest.TestCase):
         )
 
         self.assertEqual(outcome.status, TransactionStatus.INSERTED)
-        self.assertEqual(self.db.insert_calls[-1][1][-2:], (9, 41))
+        self.assertEqual(self.db.insert_calls[-1][3:], (9, 41, "amex"))
 
     def test_exact_duplicate_returns_before_matching_or_llm(self):
         self.db.exact_duplicate = True
@@ -276,7 +286,7 @@ class TestFinanceDeterministicFlow(unittest.TestCase):
         self.assertEqual(outcome.resolution, Resolution.DETERMINISTIC)
         self.assertEqual(categorizer.contexts, [])
         self.assertEqual(len(self.db.insert_calls), 1)
-        self.assertEqual(self.db.insert_calls[0][1][-2:], (4, 36))
+        self.assertEqual(self.db.insert_calls[0][3:], (4, 36, "amex"))
         self.assertEqual(self.db.auto_match_insert_calls, [])
 
     def test_full_pair_not_subcategory_name_alone_selects_choice(self):
@@ -294,7 +304,7 @@ class TestFinanceDeterministicFlow(unittest.TestCase):
         outcome = self.insert()
 
         self.assertEqual(outcome.status, TransactionStatus.INSERTED)
-        self.assertEqual(self.db.insert_calls[0][1][-2:], (4, 36))
+        self.assertEqual(self.db.insert_calls[0][3:], (4, 36, "amex"))
 
     def test_stale_or_ambiguous_reference_is_unresolved_without_llm(self):
         categorizer = FakeCategorizer(select_result(36))

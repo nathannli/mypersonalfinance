@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import json
 import sys
+from functools import partial
 from pathlib import Path
 
 from db.my_finance import MyFinanceDB
@@ -107,7 +108,7 @@ def main(argv=None) -> int:
             transfers = load_transfers(args)
             database = (ParentsFinanceDB if parents else MyFinanceDB)(debug=False)
             choices = database.get_categorization_choices()
-        save = database.insert_manual_transfer
+        save = partial(database.insert_manual_transfer, card_type=args.type)
         if args.transaction:
             transfer = next(
                 (item for item in transfers if item.transaction_id == args.transaction),
@@ -130,7 +131,9 @@ def main(argv=None) -> int:
         pending = tuple(
             item
             for item in transfers
-            if not database.check_if_expense_exists(item.date, item.merchant, item.cost)
+            if not database.check_if_expense_exists(
+                item.date, item.merchant, item.cost, args.type
+            )
         )
         if args.list:
             print(

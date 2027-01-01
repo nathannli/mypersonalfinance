@@ -32,6 +32,7 @@ FOLDER = Path(
     os.environ.get("MPF_STATEMENT_FOLDER", str(Path.home() / "Downloads/amex"))
 )
 REPORT = Path(os.environ.get("MPF_SHADOW_REPORT", "/tmp/shadow-report.json"))
+CARD_TYPE = "amex"
 
 
 def main() -> int:
@@ -42,7 +43,7 @@ def main() -> int:
     loader = TransactionLoader()
     rows = []
     for path in sorted(FOLDER.glob("*.csv")):
-        rows.extend(loader.load("amex", str(path)).iter_rows(named=True))
+        rows.extend(loader.load(CARD_TYPE, str(path)).iter_rows(named=True))
     print(f"{len(rows)} csv rows from {FOLDER}")
 
     duplicate = 0
@@ -52,7 +53,9 @@ def main() -> int:
 
     categorizer = None
     for row in rows:
-        if database.check_if_expense_exists(row["date"], row["merchant"], row["cost"]):
+        if database.check_if_expense_exists(
+            row["date"], row["merchant"], row["cost"], CARD_TYPE
+        ):
             duplicate += 1
             continue
 
@@ -81,7 +84,7 @@ def main() -> int:
             )
 
         resolution = resolve_deterministic_choice(
-            card_type="amex",
+            card_type=CARD_TYPE,
             cc_category=cc_category,
             choices=choices,
             auto_match=lambda m=merchant: database.get_auto_match_category(m),
@@ -156,10 +159,9 @@ def main() -> int:
         f"duplicate={duplicate} deterministic={deterministic} "
         f"unresolved={len(unresolved)} shadow={len(shadow)}"
     )
-    print(
-        f"provider calls: {categorizer.provider_call_count}, "
-        f"cache hits: {categorizer.cache_hit_count}"
-    )
+    provider_calls = categorizer.provider_call_count if categorizer is not None else 0
+    cache_hits = categorizer.cache_hit_count if categorizer is not None else 0
+    print(f"provider calls: {provider_calls}, cache hits: {cache_hits}")
 
     with REPORT.open("w", encoding="utf-8") as handle:
         json.dump(

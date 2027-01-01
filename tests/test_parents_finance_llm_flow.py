@@ -119,7 +119,7 @@ class FakeParentsFinanceDB(ParentsFinanceDB):
         self.suggestions.append(suggestion)
         return suggestion
 
-    def check_if_expense_exists(self, date, merchant, cost):
+    def check_if_expense_exists(self, date, merchant, cost, card_type=None):
         return self.exact_duplicate
 
     def get_subcategory_and_category(self):
@@ -134,8 +134,13 @@ class FakeParentsFinanceDB(ParentsFinanceDB):
             raise self.auto_match_error
         return self.auto_match
 
-    def insert(self, query, args):
-        self.insert_calls.append((query, args))
+    def _insert_expense_row(
+        self, date, merchant, cost, category_id, subcategory_id, source_account
+    ):
+        self.insert_calls.append(
+            (date, merchant, cost, category_id, subcategory_id, source_account)
+        )
+        return len(self.insert_calls)
 
 
 class TestParentsReferenceChoice(unittest.TestCase):
@@ -175,7 +180,7 @@ class ParentsFlowTestCase(unittest.TestCase):
             self.transaction_date,
             merchant,
             41.5,
-            "",
+            "td_debit",
             cc_category,
             categorizer=categorizer,
         )
@@ -195,7 +200,7 @@ class TestParentsDeterministicFlow(ParentsFlowTestCase):
         )
 
         self.assertEqual(outcome.status, TransactionStatus.INSERTED)
-        self.assertEqual(self.db.insert_calls[-1][1][-2:], (1, 11))
+        self.assertEqual(self.db.insert_calls[-1][3:], (1, 11, "simplii_visa"))
 
     def test_exact_duplicate_returns_before_matching_or_llm(self):
         self.db.exact_duplicate = True
@@ -217,7 +222,7 @@ class TestParentsDeterministicFlow(ParentsFlowTestCase):
         self.assertEqual(outcome.status, TransactionStatus.INSERTED)
         self.assertEqual(outcome.resolution, Resolution.DETERMINISTIC)
         self.assertEqual(categorizer.contexts, [])
-        self.assertEqual(self.db.insert_calls[0][1][-1], 22)
+        self.assertEqual(self.db.insert_calls[0][3:], (2, 22, "td_debit"))
 
     def test_merchant_auto_match_resolves_when_statement_category_missing(self):
         self.db.auto_match = ("Transportation", "Transportation")
@@ -226,7 +231,7 @@ class TestParentsDeterministicFlow(ParentsFlowTestCase):
 
         self.assertEqual(outcome.status, TransactionStatus.INSERTED)
         self.assertEqual(outcome.resolution, Resolution.DETERMINISTIC)
-        self.assertEqual(self.db.insert_calls[0][1][-1], 44)
+        self.assertEqual(self.db.insert_calls[0][3:], (4, 44, "td_debit"))
 
     def test_ignore_subcategory_is_typed_ignored_without_insert(self):
         outcome = self.insert(cc_category="Ignore")
@@ -285,7 +290,7 @@ class TestParentsLlmFlow(ParentsFlowTestCase):
         self.assertEqual(outcome.status, TransactionStatus.INSERTED)
         self.assertEqual(outcome.resolution, Resolution.LLM)
         self.assertEqual(categorizer.authorization_calls[0][2], 44)
-        self.assertEqual(self.db.insert_calls[0][1][-1], 44)
+        self.assertEqual(self.db.insert_calls[0][3:], (4, 44, "td_debit"))
 
     def test_authorized_ignore_choice_is_ignored_not_inserted(self):
         categorizer = FakeCategorizer(select_result(33), authorized=True)
@@ -434,7 +439,7 @@ class TestTaxonomySnapshotAndContextReason(ParentsFlowTestCase):
 
         for merchant in ("UNKNOWN SHOP", "OTHER SHOP"):
             outcome = self.db.insert_expense(
-                self.transaction_date, merchant, 41.5, "", None, categorizer
+                self.transaction_date, merchant, 41.5, "td_debit", None, categorizer
             )
             self.assertEqual(outcome.status, TransactionStatus.SHADOW)
 
@@ -444,7 +449,7 @@ class TestTaxonomySnapshotAndContextReason(ParentsFlowTestCase):
         categorizer = FakeCategorizer(select_result(11))
 
         outcome = self.db.insert_expense(
-            self.transaction_date, "HYDRO ONE", 12.345, "", None, categorizer
+            self.transaction_date, "HYDRO ONE", 12.345, "td_debit", None, categorizer
         )
 
         self.assertEqual(outcome.status, TransactionStatus.UNRESOLVED)

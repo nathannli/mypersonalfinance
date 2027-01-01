@@ -89,6 +89,30 @@ CARD_TYPES = {
     },
 }
 
+# Import types that share one stored account identity. Annual and regular Amex
+# exports are the same account for persistence and duplicate checks; the
+# selected import type still chooses its own parser.
+SOURCE_ACCOUNT_ALIASES = {
+    "amex_annual": "amex",
+}
+
+
+def source_account_code(card_type: str) -> str:
+    """Return the stored source account for an exact registered import type.
+
+    Membership is exact: missing, blank, padded, differently-cased or
+    unregistered values raise ValueError and are never normalized into a
+    registered code. Only the persisted account identity is normalized; the
+    selected card type still selects the parser elsewhere.
+    """
+    if not isinstance(card_type, str) or card_type not in CARD_TYPES:
+        valid_types = ", ".join(get_card_type_names())
+        raise ValueError(
+            f"Invalid card type for source account: {card_type!r}. "
+            f"Valid types are: {valid_types}"
+        )
+    return SOURCE_ACCOUNT_ALIASES.get(card_type, card_type)
+
 
 def get_card_type_names() -> list[str]:
     """Get list of all supported card type names."""
