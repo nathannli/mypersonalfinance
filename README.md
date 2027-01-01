@@ -197,6 +197,58 @@ uv run --frozen python -m scripts.load_transactions --type ws_debit --filepath w
 uv run --frozen python -m scripts.load_transactions --type ws_credit --filepath ws-credit.csv --database finance
 ```
 
+## expense source accounts
+
+Both databases store the account that paid each new expense in
+`expenses.source_account`, a nullable `text` column with no default. `NULL`
+means unknown; an empty or whitespace-only value is rejected by the database
+check. The stored value is a stable account code, never a display label,
+filename, card number or empty string.
+
+The import `--type` must be an exact key in `CARD_TYPES` in
+`sources/registry.py`. Missing, blank, padded, differently-cased or
+unregistered types are rejected before any expense write. Parser selection
+still uses the selected type; only the persisted account identity is
+normalized:
+
+| Import type | Stored value | Label in `myfinanceweb` |
+| --- | --- | --- |
+| `amex`, `amex_annual` | `amex` | Amex |
+| `ws_debit` | `ws_debit` | Wealthsimple Debit |
+| `ws_credit` | `ws_credit` | Wealthsimple Credit |
+| `simplii_debit` | `simplii_debit` | Simplii Debit |
+| other registered types | registry key | registry description |
+| no source (all existing rows) | `NULL` | Unknown |
+
+Existing expenses keep `NULL` permanently. There is no backfill, and a
+statement replay never fills a historical row. Splits inherit the source
+through `expense_id`; category edits, cost adjustments, comments and capital
+flags leave it intact.
+
+Duplicate checks compare the expense key `(date, merchant, cost)` first. For a
+known source, an existing row matches when its source is that account or
+`NULL`. A historical `NULL` match suppresses a known-source import and leaves
+the row `NULL`; `ws_debit` and `ws_credit` can both exist for the same key;
+`amex` and `amex_annual` are the same account. The same comparison drives the
+processor precheck, database check, manual e-transfer lists/saves and
+`scripts/shadow_audit.py`. A lookup with no source must identify a single
+expense; otherwise supply the source or an explicit expense ID
+(`get_expense_id(..., source=...)` / `expense_id=...`).
+
+The final write is a guarded `INSERT ... SELECT ... WHERE NOT EXISTS` for the
+historical `NULL` case plus `ON CONFLICT ... WHERE source_account IS NOT NULL
+DO NOTHING RETURNING id` for concurrent known-source races. An outcome is
+`INSERTED` only when PostgreSQL returns an id; no row means `DUPLICATE`, and
+unrelated database errors propagate. The two partial unique indexes are
+created in `ddl/finance/expenses.sql` and `ddl/parents_finance/expenses.sql`
+before the old global `(date, merchant, cost)` constraint is dropped.
+
+Manual e-transfer categorization uses the statement's selected `--type` for
+its pending list, interactive saves and explicit `--transaction` saves.
+`myfinanceweb` in `mykube` shows the Source Account on each transaction, as a
+filter and in a grouped Source Accounts card; the labels above map stored
+codes, `NULL` is Unknown, and an unmapped code falls back to the raw code.
+
 ## database rebuild
 
 `ddl/` rebuilds both databases from scratch: schema, constraints, and taxonomy,

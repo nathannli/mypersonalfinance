@@ -7,9 +7,9 @@ script exists so that cannot recur: every claim names the database it is
 checked against, and a claim about `finance` is never answered from a
 `parents_finance` connection.
 
-The claims were written to check the pipeline spec against live; that spec was
-deleted in `267ee00`, so this script is now their record. The current SPEC.md
-is the Simplii downloader spec and carries no such claims.
+The original claims were written to check the pipeline spec against live; that
+spec was deleted in `267ee00`, so this script is now their record. F5b and
+P13a-P13d cover the expense-source-account schema contract in both databases.
 
 The `finance` row counts are dated floors, not exact numbers: rules and
 expenses only grow, so an exact count failed on the first load after its
@@ -73,6 +73,59 @@ def uniques(db: str, table: str) -> list[str]:
     ]
 
 
+def predicate_text(expr: str | None) -> str:
+    """Normalize an index predicate for comparison.
+
+    PostgreSQL renders `WHERE source_account IS NOT NULL` as
+    `(source_account IS NOT NULL)`, so compare the expression rather than its
+    surrounding parentheses and whitespace.
+    """
+    return " ".join((expr or "").replace("(", " ").replace(")", " ").split())
+
+
+def indexes(db: str, table: str) -> list[dict]:
+    """Every index on `table` from pg_index/pg_class, with uniqueness,
+    validity, ordered key columns and the partial-index predicate.
+
+    This is deliberately not `uniques()`: a partial unique index is not a
+    constraint and is invisible to pg_constraint.
+    """
+    rows = q(
+        db,
+        "select c.relname, i.indisunique, i.indisvalid, i.indisready, "
+        "pg_get_expr(i.indpred, i.indrelid), "
+        "array(select pg_get_indexdef(i.indexrelid, k::int, true) "
+        "from generate_series(1, i.indnkeyatts::int) as k order by k), "
+        "pg_get_indexdef(i.indexrelid) "
+        "from pg_index i join pg_class c on c.oid = i.indexrelid "
+        "where i.indrelid = %s::regclass order by c.relname",
+        (table,),
+    )
+    return [
+        {
+            "name": name,
+            "unique": unique,
+            "valid": valid,
+            "ready": ready,
+            "predicate": predicate_text(predicate),
+            "raw_predicate": predicate,
+            "columns": list(columns),
+            "definition": definition,
+        }
+        for name, unique, valid, ready, predicate, columns, definition in rows
+    ]
+
+
+def check_constraints(db: str, table: str) -> list[tuple[str, bool, str]]:
+    return q(
+        db,
+        "select conname, convalidated, pg_get_constraintdef(oid) "
+        "from pg_constraint where conrelid=%s::regclass and contype='c' "
+        "order by conname",
+        (table,),
+    )
+
+
 def cols(db: str, table: str) -> dict[str, tuple[str, str, str]]:
     return {
         n: (d, nl, dflt or "")
@@ -91,6 +144,84 @@ def ddl_text(path: str) -> str:
     text = (REPO / path).read_text(encoding="utf-8")
     return "\n".join(
         line for line in text.splitlines() if not line.lstrip().startswith("--")
+    )
+
+
+def source_account_checks(db: str, ids: tuple[str, str, str, str]) -> None:
+    """The expenses.source_account contract in one database.
+
+    Index metadata is read from pg_index/pg_class, not pg_constraint: the old
+    F5b used `uniques()`, which cannot see a partial unique index at all.
+    """
+    id_index, id_old, id_column, id_check = ids
+    known_name = "expenses_date_merchant_cost_source_account_key"
+    null_name = "expenses_date_merchant_cost_null_source_key"
+    old_name = "expenses_date_merchant_cost_key"
+    known_keys = ["date", "merchant", "cost", "source_account"]
+    null_keys = ["date", "merchant", "cost"]
+
+    by_name = {i["name"]: i for i in indexes(db, "expenses")}
+    known = by_name.get(known_name)
+    null_source = by_name.get(null_name)
+    known_ok = (
+        known is not None
+        and known["unique"] is True
+        and known["valid"] is True
+        and known["columns"] == known_keys
+        and known["predicate"] == "source_account IS NOT NULL"
+    )
+    null_ok = (
+        null_source is not None
+        and null_source["unique"] is True
+        and null_source["valid"] is True
+        and null_source["columns"] == null_keys
+        and null_source["predicate"] == "source_account IS NULL"
+    )
+    check(
+        known_ok and null_ok,
+        f"{id_index} {db}.expenses known-source and NULL-source partial unique indexes",
+        f"known={known}; null_source={null_source}",
+    )
+
+    global_unique = [
+        i
+        for i in by_name.values()
+        if i["unique"] and i["columns"] == null_keys and not i["predicate"]
+    ]
+    old_constraint = q(
+        db,
+        "select conname, pg_get_constraintdef(oid) from pg_constraint "
+        "where conrelid=%s::regclass and conname=%s",
+        ("expenses", old_name),
+    )
+    check(
+        not global_unique and old_name not in by_name and not old_constraint,
+        f"{id_old} {db}.expenses old global UNIQUE (date, merchant, cost) is absent",
+        f"global_unique={global_unique}, old_index={by_name.get(old_name)}, "
+        f"old_constraint={old_constraint}",
+    )
+
+    column = cols(db, "expenses").get("source_account")
+    check(
+        column == ("text", "YES", ""),
+        f"{id_column} {db}.expenses.source_account is nullable text with no default",
+        f"got {column}",
+    )
+
+    all_checks = check_constraints(db, "expenses")
+    nonblank = [
+        c
+        for c in all_checks
+        if "source_account" in c[2]
+        and "IS NULL" in c[2]
+        and "source_account ~" in c[2]
+        and "[^[:space:]]" in c[2]
+    ]
+    validated = [c for c in nonblank if c[1]]
+    check(
+        bool(validated),
+        f"{id_check} {db}.expenses nonblank CHECK is present and validated",
+        f"validated={validated}; all_checks={all_checks}",
     )
 
 
@@ -200,11 +331,7 @@ def finance() -> None:
         "F5 finance.expenses row count >= 3063 (2026-09-27 baseline)",
         f"got {n_exp}",
     )
-    check(
-        "(date, merchant, cost)" in uniques(db, "expenses"),
-        "F5b finance.expenses UNIQUE (date, merchant, cost)",
-        f"got {uniques(db, 'expenses')}",
-    )
+    source_account_checks("finance", ("F5b", "F5c", "F5d", "F5e"))
 
     n_m = scalar(db, "select count(*) from merchant_name_auto_match")
     # Rules only grow: a floor keeps the wipe tripwire without failing on every
@@ -373,6 +500,8 @@ def parents() -> None:
         "P1c committed parents expenses.sql carries comments",
         "comments is absent from the committed DDL",
     )
+
+    source_account_checks("parents_finance", ("P13a", "P13b", "P13c", "P13d"))
 
     et = q(db, "select id, type from expense_type order by id")
     check(

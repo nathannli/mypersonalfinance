@@ -136,7 +136,7 @@ class FakeFinanceDB(MyFinanceDB):
 
         self._suggestion_recorder = record
 
-    def check_if_expense_exists(self, date, merchant, cost):
+    def check_if_expense_exists(self, date, merchant, cost, card_type=None):
         return self.exact_duplicate
 
     def check_if_reimbursement_expense_exists(self, date, merchant):
@@ -153,8 +153,13 @@ class FakeFinanceDB(MyFinanceDB):
     def get_auto_match_category(self, merchant):
         return self.reference
 
-    def insert(self, query, args):
-        self.insert_calls.append((query, args))
+    def _insert_expense_row(
+        self, date, merchant, cost, category_id, subcategory_id, source_account
+    ):
+        self.insert_calls.append(
+            (date, merchant, cost, category_id, subcategory_id, source_account)
+        )
+        return len(self.insert_calls)
 
     def insert_into_auto_match(self, merchant, category, subcategory):
         self.auto_match_insert_calls.append((merchant, category, subcategory))
@@ -440,18 +445,27 @@ class TestManualEtransfers(EnrichedFlowTestCase):
     def test_user_choices_are_per_transaction_and_never_learned(self):
         for day, choice_id in [(15, 11), (16, 36)]:
             outcome = self.db.insert_manual_transfer(
-                date(2026, 9, day), "Interac e-Transfer: Example", 20.0, choice_id
+                date(2026, 9, day),
+                "Interac e-Transfer: Example",
+                20.0,
+                choice_id,
+                "ws_debit",
             )
             self.assertEqual(outcome.status, TransactionStatus.INSERTED)
             self.assertEqual(outcome.resolution, Resolution.MANUAL)
-        self.assertEqual([args[-1] for _, args in self.db.insert_calls], [11, 36])
+        self.assertEqual([call[4] for call in self.db.insert_calls], [11, 36])
+        self.assertEqual([call[5] for call in self.db.insert_calls], ["ws_debit"] * 2)
         self.assertEqual(self.db.auto_match_insert_calls, [])
         self.assertEqual(self.db.resolved_merchants, [])
 
     def test_repeat_answer_is_duplicate(self):
         self.db.exact_duplicate = True
         outcome = self.db.insert_manual_transfer(
-            self.transaction_date, "Interac e-Transfer: Example", 20.0, 11
+            self.transaction_date,
+            "Interac e-Transfer: Example",
+            20.0,
+            11,
+            "ws_debit",
         )
         self.assertEqual(outcome.status, TransactionStatus.DUPLICATE)
         self.assertEqual(self.db.insert_calls, [])
@@ -465,7 +479,7 @@ class TestManualEtransfers(EnrichedFlowTestCase):
             with self.subTest(merchant=merchant, choice_id=choice_id):
                 with self.assertRaises(ValueError):
                     self.db.insert_manual_transfer(
-                        self.transaction_date, merchant, 20.0, choice_id
+                        self.transaction_date, merchant, 20.0, choice_id, "ws_debit"
                     )
         self.assertEqual(self.db.insert_calls, [])
 

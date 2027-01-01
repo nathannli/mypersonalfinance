@@ -6,7 +6,8 @@ Everything here is safe to apply more than once. Every `CREATE TABLE` and
 `ADD COLUMN` is `IF NOT EXISTS`, every seeded `INSERT` carries its explicit id
 and `ON CONFLICT DO NOTHING`, and every file that seeds rows ends with a
 `setval` guard. Applying the whole tree twice inserts 0 rows and raises 0
-errors.
+errors. `expenses.sql` wraps its migration in `BEGIN`/`COMMIT`, so each
+database's change applies completely or leaves the previous schema intact.
 
 ## Schema vs seed
 
@@ -129,6 +130,34 @@ transactions. Reports use `COALESCE(adjusted_cost, cost)`.
 `expenses.is_capital` is a boolean set by hand in `myfinanceweb` (default
 `false`, non-capital) to separate one-off capital purchases from recurring
 operating expenses. For split transactions, it applies to the whole transaction.
+
+`expenses.source_account` is the stable account code that paid for an expense:
+`amex`, `ws_debit`, `ws_credit`, `simplii_debit`, or another registered import
+type. It is a nullable `text` column with **no default**. `NULL` means unknown;
+an empty or whitespace-only string is rejected by the
+`expenses_source_account_nonblank` check constraint, which is validated against
+existing rows. Never store a display label, filename, card number or empty
+string there. Existing expenses keep `NULL` permanently: there is no backfill,
+including on a statement replay.
+
+The old global `UNIQUE (date, merchant, cost)` constraint
+(`expenses_date_merchant_cost_key`) is gone. Two different accounts can buy the
+same thing on the same day for the same cost, so that rule would reject a
+legitimate second expense. Uniqueness is now enforced by two partial unique
+indexes:
+
+- `expenses_date_merchant_cost_source_account_key` on
+  `(date, merchant, cost, source_account)` where `source_account IS NOT NULL`,
+  so one known account cannot load the same purchase twice.
+- `expenses_date_merchant_cost_null_source_key` on
+  `(date, merchant, cost)` where `source_account IS NULL`, so historical rows
+  keep the old deduplication rule among themselves.
+
+`expenses.sql` creates both partial indexes before dropping
+`expenses_date_merchant_cost_key`, so rerunning it never restores the old
+constraint. The indexes alone cannot stop a known source from matching a
+historical `NULL` row; the import writers enforce that rule in their insert
+path.
 
 `expense_splits` holds the parts of an expense that `myfinanceweb` splits across
 categories. The parts add up to `COALESCE(adjusted_cost, cost)`; the app checks
