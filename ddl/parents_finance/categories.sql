@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS categories (
 );
 
 -- Top level of the two-level taxonomy, the same shape as finance.categories.
--- The 28 subcategory names live in subcategories.sql under these groups.
+-- The 31 subcategory names live in subcategories.sql under these groups.
 INSERT INTO categories (id, name) VALUES (1, 'Home') ON CONFLICT DO NOTHING;
 INSERT INTO categories (id, name) VALUES (2, 'Food') ON CONFLICT DO NOTHING;
 INSERT INTO categories (id, name) VALUES (3, 'Personal Care') ON CONFLICT DO NOTHING;

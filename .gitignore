@@ -54,3 +54,4 @@ ddl/seed/
 # is already applied; the private checkout copies stay out of the public repo.
 scripts/one-time/apply_finance_categorization_rules.py
 scripts/one-time/reclassify_finance_expenses.py
+scripts/one-time/split_parents_insurance.sql

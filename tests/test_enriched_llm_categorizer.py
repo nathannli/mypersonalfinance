@@ -796,7 +796,7 @@ class TestParentsProtocol(unittest.TestCase):
             hashlib.sha256(
                 canonical_enriched_prompt_bytes("parents_finance")
             ).hexdigest(),
-            "068dc359b364ce4ffe2ea8ac7e87f2fc2219ecc66df01ba46170556241c7a9cb",
+            "3522c7b7b5aee87949832a9177a8919bc1e0bcb4d8d2f9a6faaa0ac3fcf640ea",
         )
 
     def test_parents_prompt_drops_finance_only_precedents(self):

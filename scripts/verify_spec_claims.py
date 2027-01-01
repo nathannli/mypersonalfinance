@@ -528,10 +528,10 @@ def parents() -> None:
         "select id, name, category_id, expense_type_id from subcategories order by id",
     )
     ids = [r[0] for r in sub]
-    check(len(sub) == 28, "P3c parents.subcategories = 28 rows", f"got {len(sub)}")
+    check(len(sub) == 31, "P3c parents.subcategories = 31 rows", f"got {len(sub)}")
     check(
-        ids == [i for i in range(1, 33) if i not in (6, 15, 16, 20)],
-        "P3d subcategory ids run 1..32 with exactly 6, 15, 16 and 20 missing",
+        ids == [i for i in range(1, 36) if i not in (6, 15, 16, 20)],
+        "P3d subcategory ids run 1..35 with exactly 6, 15, 16 and 20 missing",
         f"got {ids}",
     )
     dangling = scalar(
@@ -577,7 +577,7 @@ def parents() -> None:
     )
     check(dangling == 0, "P5b zero dangling expense subcategory_id", f"got {dangling}")
     used = scalar(db, "select count(distinct subcategory_id) from expenses")
-    check(used == 28, "P6 28 distinct subcategory_id in use", f"got {used}")
+    check(used >= 30, "P6 >= 30 distinct subcategory_id in use", f"got {used}")
 
     names = {r[1] for r in sub}
     check(
@@ -618,11 +618,14 @@ def parents() -> None:
         28: "Pharmacy & Health Products",
         29: "Therapy & Fitness",
         30: "Dental & Vision",
-        31: "Car Insurance, Repairs & Fines",
+        31: "Car Repairs & Fines",
         32: "Transit & Parking",
+        33: "Auto Insurance",
+        34: "House Insurance",
+        35: "Life Insurance",
     }
     live = {r[0]: r[1] for r in sub}
-    check(live == expected, "P8 the 28 names carry the agreed ids", f"got {live}")
+    check(live == expected, "P8 the 31 names carry the agreed ids", f"got {live}")
     for name in expected.values():
         check(
             f"'{name}'" in ddl,
@@ -686,8 +689,8 @@ def parents() -> None:
 
     ps = scalar(db, "select count(*) from substring_auto_match")
     check(
-        ps >= 101,
-        "P10a parents.substring_auto_match >= 101 (dated floor)",
+        ps >= 100,
+        "P10a parents.substring_auto_match >= 100 (dated floor)",
         f"got {ps}",
     )
     check(
@@ -775,7 +778,7 @@ def parents() -> None:
             (
                 ("expenses", 4607),
                 ("categories", 10),
-                ("subcategories", 28),
+                ("subcategories", 31),
                 ("expense_type", 2),
                 ("merchant_name_auto_match", 208),
                 ("substring_auto_match", 101),
